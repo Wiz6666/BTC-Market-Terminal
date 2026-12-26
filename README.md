@@ -347,13 +347,13 @@ BuyRatio=\frac{BuyVolume}{BuyVolume+SellVolume}\times100\%
 终端把当前净成交额的绝对值与历史同长度窗口的中位数比较。倍数衡量这次买卖差额有多大，买入或卖出的方向由净额的正负保留。
 
 ```math
-A_{\mathrm{flow}}=\frac{|NetFlow_t|}{\operatorname{median}(|NetFlow_i|)}
+A_{\mathrm{flow}}=\frac{|NetFlow_t|}{\mathrm{median}(|NetFlow_i|)}
 ```
 
 持仓变化也使用同样的比较方法。
 
 ```math
-A_{\mathrm{OI}}=\frac{|OI_{\mathrm{change},t}|}{\operatorname{median}(|OI_{\mathrm{change},i}|)}
+A_{\mathrm{OI}}=\frac{|OI_{\mathrm{change},t}|}{\mathrm{median}(|OI_{\mathrm{change},i}|)}
 ```
 
 历史窗口约每分钟移动一次，相邻窗口可以重叠。最近一组历史窗口的终点与当前时刻至少相隔半个窗口。当前值和历史基准使用同一组符合历史长度要求的交易所。
@@ -983,14 +983,14 @@ w_i=i+\frac{6.5}{12},\qquad
 \bar p=\frac{\sum_{i=0}^{479}w_i p_i}{\sum_{i=0}^{479}w_i}
 $$
 
-以 $\operatorname{clip}(x,l,u)=\min(u,\max(l,x))$ 表示将数值限制在上下界内。先限制利率修正幅度，再限制最终费率。
+以 $\mathrm{clip}(x,l,u)=\min(u,\max(l,x))$ 表示将数值限制在上下界内。先限制利率修正幅度，再限制最终费率。
 
 ```math
-c=\operatorname{clip}(0.0001-\bar p,-0.0005,0.0005)
+c=\mathrm{clip}(0.0001-\bar p,-0.0005,0.0005)
 ```
 
 ```math
-\widehat f=\operatorname{clip}(\bar p+c,-0.003,0.003)\times100\%
+\widehat f=\mathrm{clip}(\bar p+c,-0.003,0.003)\times100\%
 ```
 
 缺少有效价格、分钟尚未结束或观测次数为零时跳过该分钟。时间不连续就重新积累 480 分钟。取消「费率估算」只隐藏估算结果，实测报价和历史结算仍然保留。
@@ -1176,7 +1176,7 @@ D_{\mathrm{liq}}=\left(\frac{P_{\mathrm{liq}}}{P_{\mathrm{mark}}}-1\right)\times
 
 ### 3.5 价位识别与触及记录
 
-价位和方向由浏览器内置的文字规则识别。原文保留在摘要下方，方便对照每个标记出现的上下文。
+[上图中的价位摘要](#34-交易员信号与原文)由浏览器内置的文字规则生成。原文保留在摘要下方，方便对照每个标记出现的上下文。
 
 **价格识别**
 
