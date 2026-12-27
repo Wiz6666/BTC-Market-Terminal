@@ -1,0 +1,69 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const root = path.resolve(__dirname, '..')
+const read = file => fs.readFileSync(path.join(root,file),'utf8').replaceAll('\r','')
+const docs = new Map(fs.readdirSync(root).filter(f=>/^README.*\.md$/.test(f)).map(f=>[f,read(f)]))
+const anchors = s => new Set([...s.matchAll(/^#+ (.+)$/gm)].map(m=>
+  m[1].toLowerCase().replace(/[^\p{L}\p{N} _-]/gu,'').replaceAll(' ','-')))
+const images = s => [...s.matchAll(/(?:src="|\]\()((?:\.\/)?assets\/[^")]+\.png)/g)].map(m=>m[1])
+const checkMath = s => {
+  assert.doesNotMatch(s,/\\operatorname\s*\{/)
+  assert.equal((s.match(/^\x60{3}/gm)||[]).length%2,0)
+  assert.equal((s.match(/^\$\$$/gm)||[]).length%2,0)
+  for (const [,formula] of s.matchAll(/^\x60{3}math\n([^]*?)^\x60{3}/gm)) {
+    let depth=0
+    for (const char of formula) {
+      if(char==='{') depth++
+      if(char==='}') depth--
+      assert.ok(depth>=0,formula)
+    }
+    assert.equal(depth,0,formula)
+  }
+}
+const modules = s => s.split(/^(?=### \d+\.\d+ )/m).slice(1).map(m=>m.split(/^## |^<\/details>/m)[0])
+const routes = new Set([...read('index.html').matchAll(/data-view="([a-z]+)"/g)].map(m=>m[1]))
+
+for (const [file,s] of docs) {
+  test(file+' references existing screenshots, routes, documents and headings', () => {
+    assert.equal(s.match(/<details>/g)?.length,s.match(/<\/details>/g)?.length)
+    for (const src of images(s)) {
+      const b=fs.readFileSync(path.join(root,src))
+      assert.equal(b.readUInt32BE(0),0x89504e47,src)
+      assert.ok(b.readUInt32BE(16)>0 && b.readUInt32BE(20)>0,src)
+    }
+    for (const [,link] of s.matchAll(/\]\(([^)]+)\)/g)) {
+      const [target,id]=link.split('#')
+      if (target.startsWith('http')) {
+        if(target==='https://wiz6666.github.io/BTC-Market-Terminal/'&&id) assert.ok(routes.has(id),link)
+        continue
+      }
+      assert.ok(fs.existsSync(path.join(root,target||file)),link)
+      if (id) assert.ok(anchors(docs.get(target||file)).has(id),link)
+    }
+  })
+  test(file+' avoids the math command that broke GitHub rendering',()=>checkMath(s))
+}
+
+test('each numbered module has its own local screenshot and the index links to it', () => {
+  const s=docs.get('README.md'), all=modules(s)
+  assert.ok(all.length)
+  for(const m of all) {
+    const title=m.split('\n')[0]
+    assert.ok(images(m).length,title)
+    const [fragment]=anchors(title)
+    assert.ok(s.includes('](#'+fragment+')'),fragment)
+    assert.equal(images(m.replaceAll(/assets\/[^")\n]+\.png/g,'missing')).length,0)
+  }
+})
+
+test('median and funding markup regressions are detected at every formula site', () => {
+  for(const op of ['median','clip']) {
+    const token='\\mathrm{'+op+'}', s=docs.get('README.md')
+    assert.ok(s.includes(token))
+    for(const m of s.matchAll(new RegExp('\\\\mathrm\\{'+op+'\\}','g'))) {
+      assert.throws(()=>checkMath(s.slice(0,m.index)+'\\operatorname{'+op+'}'+s.slice(m.index+token.length)))
+    }
+  }
+})
