@@ -22,12 +22,23 @@ const checkMath = s => {
     assert.equal(depth,0,formula)
   }
 }
+const checkFold = s => {
+  // On GitHub a dollar-delimited expression in a disclosure can disable
+  // heading links and leave all fenced equations in that block as raw TeX.
+  for (const [section] of s.matchAll(/<details>[^]*?<\/details>/g)) {
+    assert.doesNotMatch(section, /\$\$|(?<!\\)\$[^\n$]+\$/)
+    for (const tag of ['sub','sup','i']) {
+      assert.equal(section.split('<'+tag+'>').length, section.split('</'+tag+'>').length)
+    }
+  }
+}
 const modules = s => s.split(/^(?=### \d+\.\d+ )/m).slice(1).map(m=>m.split(/^## |^<\/details>/m)[0])
 const routes = new Set([...read('index.html').matchAll(/data-view="([a-z]+)"/g)].map(m=>m[1]))
 
 for (const [file,s] of docs) {
   test(file+' references existing screenshots, routes, documents and headings', () => {
     assert.equal(s.match(/<details>/g)?.length,s.match(/<\/details>/g)?.length)
+    checkFold(s)
     for (const src of images(s)) {
       const b=fs.readFileSync(path.join(root,src))
       assert.equal(b.readUInt32BE(0),0x89504e47,src)
@@ -55,6 +66,14 @@ test('each numbered module has its own local screenshot and the index links to i
     const [fragment]=anchors(title)
     assert.ok(s.includes('](#'+fragment+')'),fragment)
     assert.equal(images(m.replaceAll(/assets\/[^")\n]+\.png/g,'missing')).length,0)
+  }
+})
+
+test('folded sections reject both inline and display dollar math', () => {
+  for (const [section] of docs.get('README.md').matchAll(/<details>[^]*?<\/details>/g)) {
+    for (const markup of ['$x$', '$$\nx\n$$']) {
+      assert.throws(()=>checkFold(section.replace('</details>',()=>markup+'</details>')))
+    }
   }
 })
 
