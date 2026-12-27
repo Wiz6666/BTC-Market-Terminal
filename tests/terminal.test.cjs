@@ -193,3 +193,72 @@ test('wallet state survives sparse cache data and distinguishes unknown from all
     assert.ok(Number.isNaN(partial.wr))
   }
 })
+
+test('a taker group never merges across venues, order IDs or sides', () => {
+  for (const same of [true,false]) for (const side of [true,false]) for (const venue of ['a','b']) {
+    const m=market(), {state,now}=m
+    state.big=[]
+    state.pend={}
+    const place=Function('S','N','addTrade','isBlocked',[read('flush'),read('bigFeed'),read('trade'),
+      'return {trade,flush}'].join('\n'))(state,()=>now.t,m.addTrade,()=>false)
+    place.trade('a','x',25000,1,true,'',now.t)
+    place.trade(venue,same?'x':'y',12500,2,side,'',now.t)
+    place.flush('a')
+    place.flush('b')
+    const merge=same && side && venue==='a'
+    assert.equal(state.big.length,Number(merge))
+    if (merge) assert.equal(state.big[0].usd,50000)
+    for (const id of ['a','b']) {
+      const row=state.tr[id][0]||[0,0,0]
+      assert.equal(row[1],25000*(Number(id==='a')+Number(venue===id && side)))
+      assert.equal(row[2],25000*Number(venue===id && !side))
+    }
+  }
+})
+
+test('changing the window rechecks coverage without losing short history', () => {
+  const { now,B,win,addTrade,agg }=market(), ids=['a','b']
+  for (let i=0;i<=360;i++) {
+    addTrade('a',10,true,now.t-i*B)
+    if(i<=30) addTrade('b',5,false,now.t-i*B)
+  }
+  for (const w of [300,900,3600,300,14400,86400,300]) {
+    const v=Object.fromEntries(ids.map(id=>[id,win(id,w)]))
+    const actual=agg(ids,v)
+    assert.deepEqual(actual.use,w>300 && w<=3600?['a']:ids)
+    assert.equal(actual.full,w<=3600)
+  }
+})
+
+test('WebSocket retries back off, valid messages update freshness and stop cancels pending reconnects', () => {
+  const sockets=[],timers=[],S={feeds:{}}
+  let t=100
+  class FakeSocket {
+    constructor(){ sockets.push(this) }
+    close(){ this.onclose({code:1006}) }
+  }
+  const ws=Function('S','N','WebSocket','setTimeout',read('ws')+'\nreturn ws')(
+    S,()=>t,FakeSocket,(run,delay)=>timers.push({run,delay}))
+  const conn=ws('a','offline',null,m=>m.valid)
+  for(let i=0;i<9;i++) {
+    sockets.at(-1).close()
+    const {run,delay}=timers.shift()
+    assert.equal(delay,Math.min(1000*2**i,30000))
+    run()
+  }
+  const socket=sockets.at(-1)
+  socket.onopen()
+  for (const data of ['{','{"valid":false}']) socket.onmessage({data})
+  assert.equal(S.feeds.a.last,0)
+  socket.onmessage({data:'{"valid":true}'})
+  assert.equal(S.feeds.a.last,t)
+  socket.close()
+  assert.equal(S.feeds.a.ok,false)
+  assert.equal(timers[0].delay,1000)
+  conn.stop()
+  t++
+  timers.shift().run()
+  socket.onmessage({data:'{"valid":true}'})
+  assert.equal(S.feeds.a.last,t-1)
+  assert.equal(sockets.length,10)
+})
