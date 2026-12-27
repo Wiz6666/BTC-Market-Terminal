@@ -1302,6 +1302,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   <script>
 {
   const $ = id => document.getElementById(id);
+  const listen=(id,...args)=>$(id).addEventListener(...args);
   const N = () => Date.now();
   // ---------- 刷新：只改变了的部分，同一个元素原地更新（滚动位置、展开状态、悬停提示、选中文字、焦点都保留） ----------
   // data-k 相同的子元素按编号对齐（列表上面插入新条目时，下面的内容不跟着换）
@@ -1336,17 +1337,22 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   }, true);
   for (const ev of ['pointerup', 'pointercancel', 'dragend']) addEventListener(ev, holdEnd, true);
   addEventListener('blur', holdEnd);
-  function setHTML(el, html) {
-    if (!el) return; html = html == null ? '' : String(html);
-    if (HOLD && HOLD.contains(el)) { PEND.set(el, () => setHTML(el, html)); return; }
-    if (el._html === html) return; el._html = html;
-    const t = el.cloneNode(false); t.innerHTML = html; syncKids(el, t);
+  function writeNode(el,value,html) {
+    if(typeof el==='string') el=$(el);
+    if(!el) return;
+    const s=String(value??'');
+    if(HOLD?.contains(el)) { PEND.set(el,()=>writeNode(el,s,html)); return; }
+    if(html) {
+      if(el._html===s) return;
+      el._html=s;
+      const t=el.cloneNode(false); t.innerHTML=s; syncKids(el,t);
+    } else if(el.textContent!==s) { el.textContent=s; delete el._html; }
   }
-  function setText(el, s) {
-    if (!el) return; s = s == null ? '' : String(s);
-    if (HOLD && HOLD.contains(el)) { PEND.set(el, () => setText(el, s)); return; }
-    if(el.textContent!==s){el.textContent=s;delete el._html;}
-  }
+  function setHTML(el,value) { writeNode(el,value,true); }
+  function setText(el,value) { writeNode(el,value,false); }
+  const tableHead=(...cols)=>'<tr><th>'+cols.join('</th><th>')+'</th></tr>';
+  const cellHTML=(body,cls)=>'<td'+(cls?' class="'+cls+'"':'')+'>'+body+'</td>';
+  const rowHTML=(...cells)=>'<tr>'+cells.join('')+'</tr>';
   function verdict(id, value, tone='mu') {
     const el=$(id+'-v'), cls='verdict '+tone;
     setText(el,value);
@@ -1356,7 +1362,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   const MIN = 60e3, H1 = 3600e3, H4 = 4 * H1, D1 = 24 * H1, RET = 25 * H1, B = 10000, MAXW = 20;
   const TFS = [300, 900, 3600, 14400, 86400];
   const TFN = { 300: '5分', 900: '15分', 3600: '1时', 14400: '4时', 86400: '1日' };
-  const TFL = { 300: '5分钟', 900: '15分钟', 3600: '1小时', 14400: '4小时', 86400: '1日' };
+  const TFL=Object.fromEntries([...$('win').options].map(o=>[o.value,o.text]));
   const PERP = ['bn', 'by', 'okx', 'bg', 'hl', 'dr'], SPOT = ['spot', 'cb', 'up', 'okxs', 'bys', 'bgs'], ALLV = PERP.concat(SPOT);
   const VN = { bn: '币安', by: 'Bybit', okx: 'OKX', bg: 'Bitget', hl: 'Hyperliquid', dr: 'Deribit', spot: '币安现货', cb: 'Coinbase', up: 'Upbit', okxs: 'OKX现货', bys: 'Bybit现货', bgs: 'Bitget现货' };
   const FEEDS = [['bn', '币安合约'], ['spot', '币安现货'], ['cb', 'Coinbase'], ['up', 'Upbit'], ['by', 'Bybit'], ['okx', 'OKX'], ['bg', 'Bitget'], ['hl', 'HL'], ['dr', 'Deribit'], ['okxs', 'OKX现货'], ['bys', 'Bybit现货'], ['bgs', 'Bitget现货']];
@@ -1386,17 +1392,34 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   const CHIPS = [['alert', '最新提醒'], ['mtf', '多周期'], ['oi', '仓位判断'], ['flowP', '合约买占比'], ['flowS', '现货买占比'], ['fund', '资金费率'], ['basis', '基差'], ['prem1', '现货溢价 · 地区一'],
   ['prem2', '现货溢价 · 地区二'], ['ls', '多空比'], ['liq', '强平（所选周期）'], ['whale', 'HL 大户'], ['trader', '交易员 BTC 仓位'], ['sig', '最新交易员信号'], ['div', '背离'], ['smart', '聪明钱 BTC 净仓位'], ['etf', 'ETF 最近一日']];
   const CFG = { W: 900, BIG: 1e5, sound: false, vol: 50, al: { ...AL0 }, levels: '', pins: [], span: 0, cvdMode: 'sep', split: false, prem: ['us', 'kr'], hidden: [], chipOff: [], anchor: 'view', sigTab: 'all', sigRead: {}, updn: 'rg', smWr: 0.55, smAcct: 1e6, smSort: 'ntl', etfSrc: 'soso', etfPer: 'd', liqWin: 3600, smSeen: 0, cgIv: '15m', cgMk: ['bn:p', 'bn:s'], cgShow: 'pvs', cgByEx: false, cgAnc: 'view', cgScale: 'amt', cgDiv: true, cgDl: true };
+  const addrOK=a=>/^0x[a-f0-9]{40}$/.test(a);
+  // 选项同时定义本地配置的允许值，数值按默认值类型还原。
+  const selects={W:'win',BIG:'big',smWr:'smwr',smAcct:'smacct',smSort:'smsort',etfSrc:'etfsrc',
+    etfPer:'etfper',liqWin:'lqwin',cgAnc:'cg-anc',deskratio:'desk-ls',deskunit:'desk-u'};
+  const segments={cgIv:'cg-iv',cgShow:'cg-show',cgScale:'cg-scale'};
+  const buttons=Object.entries(segments).map(([key,id])=>[key,$(id).querySelectorAll('button[data-v]')]);
   try {
-    const s = JSON.parse(localStorage.getItem('btcflow-public') || '{}');
-    if (TFS.includes(+s.W)) CFG.W = +s.W; if ([5e4, 1e5, 5e5].includes(+s.BIG)) CFG.BIG = +s.BIG;
-    CFG.sound = !!s.sound; if (s.al && typeof s.al === 'object') for (const k in AL0) if (k in s.al) CFG.al[k] = !!s.al[k];
-    if (typeof s.levels === 'string') CFG.levels = s.levels; if (Array.isArray(s.pins)) CFG.pins = s.pins.filter(p => p && /^0x[0-9a-f]{40}$/.test(p.a));
+    const s=JSON.parse(localStorage.getItem('btcflow-public')||'{}');
+    const restore=(k,values)=>{
+      const x=typeof CFG[k]==='number'?+s[k]:s[k];
+      if(values.includes(x)) CFG[k]=x;
+    };
+    for(const [k,id] of Object.entries(selects)) {
+      restore(k,[...$(id).options].map(o=>typeof CFG[k]==='number'?+o.value:o.value));
+    }
+    for(const [k,list] of buttons) restore(k,[...list].map(b=>b.dataset.v));
+    for(const k of ['sound','split','cgByEx']) CFG[k]=!!s[k];
+    for(const k of ['cgDiv','cgDl']) CFG[k]=s[k]!==false;
+    CFG.bnOnly=s.bnOnly===true;
+    if(s.al && typeof s.al==='object') for(const k in AL0) if(k in s.al) CFG.al[k]=!!s.al[k];
+    if (typeof s.levels === 'string') CFG.levels = s.levels; if (Array.isArray(s.pins)) CFG.pins = s.pins.filter(p => p && addrOK(p.a));
     if (Array.isArray(s.chipOff)) CFG.chipOff = s.chipOff.filter(k => CHIPS.some(c => c[0] === k)); if (s.anchor === 'day') CFG.anchor = 'day';
     if (['all', 'mute', 'sanma', 'yanchi'].includes(s.sigTab)) CFG.sigTab = s.sigTab;
     if (s.sigRead && typeof s.sigRead === 'object') for (const k of ['mute', 'sanma', 'yanchi']) if (+s.sigRead[k] > 0) CFG.sigRead[k] = +s.sigRead[k];
-    if ([0, H1, H4, D1].includes(+s.span)) CFG.span = +s.span; if (['sep', 'same', 'norm'].includes(s.cvdMode)) CFG.cvdMode = s.cvdMode; CFG.split = !!s.split; if (s.updn === 'gr') CFG.updn = 'gr'; if ([0.5, 0.55, 0.6, 0.65].includes(+s.smWr)) CFG.smWr = +s.smWr; if ([5e5, 1e6, 5e6].includes(+s.smAcct)) CFG.smAcct = +s.smAcct; if (['ntl', 'wr', 'pf', 'm30', 'all'].includes(s.smSort)) CFG.smSort = s.smSort; if (['soso', 'cg', 'paste'].includes(s.etfSrc)) CFG.etfSrc = s.etfSrc; if (['d', 'w', 'm'].includes(s.etfPer)) CFG.etfPer = s.etfPer; if ([900, 3600, 14400, 43200, 86400].includes(+s.liqWin)) CFG.liqWin = +s.liqWin; if (+s.smSeen > 0) CFG.smSeen = +s.smSeen;
-    if (['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w'].includes(s.cgIv)) CFG.cgIv = s.cgIv; CFG.bnOnly=s.bnOnly===true; if (Array.isArray(s.cgMk)) CFG.cgMk = s.cgMk.filter(x => /^(bn|okx|by|cb|hl|bg|dr|kr|ga|mx|bx|ht|ku|bf|cr):[ps]$/.test(x)); if (['pvs', 'sum', 'perp', 'spot'].includes(s.cgShow)) CFG.cgShow = s.cgShow; CFG.cgByEx = !!s.cgByEx; if (['view', 'day', 'week', 'all'].includes(s.cgAnc)) CFG.cgAnc = s.cgAnc; if (['trend', 'amt'].includes(s.cgScale)) CFG.cgScale = s.cgScale; if (s.cgDiv === false) CFG.cgDiv = false; if (s.cgDl === false) CFG.cgDl = false;
-    if(['g','t'].includes(s.deskratio))CFG.deskratio=s.deskratio;if(['btc','usd'].includes(s.deskunit))CFG.deskunit=s.deskunit;
+    restore('span',[0,H1,H4,D1]); restore('cvdMode',['sep','same','norm']);
+    if(s.updn==='gr') CFG.updn='gr';
+    if(+s.smSeen>0) CFG.smSeen=+s.smSeen;
+    if(Array.isArray(s.cgMk)) CFG.cgMk=s.cgMk.filter(x=>typeof x==='string');
     if (Array.isArray(s.prem) && s.prem.length === 2 && s.prem.every(k => REG[k]) && s.prem[0] !== s.prem[1]) CFG.prem = [...s.prem];
     if (Array.isArray(s.hidden)) CFG.hidden = s.hidden.filter(k => k === 'chips' || MODS.some(m => m[0] === k)); if (isFinite(+s.vol) && s.vol !== null && s.vol !== '') CFG.vol = Math.max(0, Math.min(100, +s.vol));
     if (s.restUsed && typeof s.restUsed === 'object') { CFG.restUsed = {}; for (const k of ['bn', 'spot', 'cb']) if (+s.restUsed[k] > 0) CFG.restUsed[k] = +s.restUsed[k]; }
@@ -1432,7 +1455,17 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const date = new Date(t);
     return Number.isNaN(+date) ? 'Invalid Date' : clockFormat.format(date);
   }
-  const hm = t => hms(t).slice(0, 5);
+  // 同一分钟的强平柱边界和时间提示共用本地化结果。
+  const minuteLabels=new Map();
+  function hm(t) {
+    if(!Number.isFinite(t)||t<0) return hms(t).slice(0,5);
+    const k=Math.floor(t/MIN);
+    if(minuteLabels.has(k)) return minuteLabels.get(k);
+    if(minuteLabels.size>=512) minuteLabels.clear();
+    const label=hms(t).slice(0,5);
+    minuteLabels.set(k,label);
+    return label;
+  }
   const frs = r => isFinite(r) ? (r >= 0 ? '+' : '−') + Math.abs(r).toFixed(6) + '%' : '—';
   const bpf = (x, d = 1) => x != null && isFinite(x) ? (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(d) + ' bp' : '—';
   const share = (b, s) => b + s > 0 ? (b - s) / (b + s) : NaN;
@@ -1455,34 +1488,45 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   // 同一数组只会尾部追加、头部裁剪或插入迟到的成交桶。
   const liveRun = new WeakMap(), flowHistory = new Map();
   let flowClosedBefore = 0;
-  function bucket(v, t) {
-    const k = Math.floor(t / B) * B, a = S.tr[v], l = a[a.length - 1];
-    // 已结算的桶发生变化时，所有受影响的前缀和及分位数都要重算。
-    if (k < flowClosedBefore) { flowHistory.clear(); flowClosedBefore = 0; }
-    if (l && l[0] === k) return l;
-    if (l && l[0] > k) {
-      const i = idxLE(a, k);
-      if (i >= 0 && a[i][0] === k) return a[i];
-      const old = [k, 0, 0]; a.splice(i + 1, 0, old); liveRun.delete(a); return old;
-    }
-    const n = [k, 0, 0]; a.push(n); if (S.ls0[v] === undefined) S.ls0[v] = k; return n;
+  // 两种成交口径共用有序桶。时间回退时先找原桶，补洞才会改变连续区间。
+  function tradeBucket(a,k) {
+    const last=a[a.length-1];
+    if (last?.[0]===k) return last;
+    if (!last || last[0]<k) { const row=[k,0,0]; a.push(row); return row; }
+    const i=idxLE(a,k);
+    if (a[i]?.[0]===k) return a[i];
+    const row=[k,0,0]; a.splice(i+1,0,row); liveRun.delete(a); return row;
+  }
+  function bucket(v,t) {
+    const k=Math.floor(t/B)*B, a=S.tr[v];
+    if (k<flowClosedBefore) { flowHistory.clear(); flowClosedBefore=0; }
+    if (S.ls0[v]===undefined && (!a.length||k>a.at(-1)[0])) S.ls0[v]=k;
+    return tradeBucket(a,k);
   }
   function live(v) { const f = S.feeds[v]; return !!(f && f.ok && N() - f.last < 30000); }
   const CS = { s: 0, m: {} };
-  function covStart(v, tEnd) {
-    if (!tEnd) { const s = Math.floor(N() / 1000); if (CS.s !== s) { CS.s = s; CS.m = {}; } if (v in CS.m) return CS.m[v]; }
-    const a = S.tr[v], e = tEnd || N(); let i = tEnd ? idxLE(a, e) : a.length - 1, r = Infinity;
-    if (i >= 0 && e - a[i][0] <= 30000) {
-      // 遇到上次的末桶即可接续之前的连续区间。裁剪后起点不得早于保留的首桶。
-      const prev = !tEnd && liveRun.get(a);
-      for (; i >= 0; i--) {
-        if (r !== Infinity && r - a[i][0] > 30000) break;
-        if (prev && a[i] === prev.last) { r = Math.max(prev.start, a[0][0]); break; }
-        r = a[i][0];
-      }
-      if (!tEnd) liveRun.set(a, { last: a[a.length - 1], start: r });
+  // 逐笔、持仓和 CVD 各有独立的数组与容许间隔。历史回放不复用实时游标。
+  function continuous(a,gap,end) {
+    let i=end ? idxLE(a,end) : a.length-1;
+    if(i<0) return Infinity;
+    const prev=!end && liveRun.get(a);
+    let start=a[i][0];
+    for(;i>=0 && start-a[i][0]<=gap;i--) {
+      if(prev && prev.last===a[i]) { start=Math.max(prev.start,a[0][0]); break; }
+      start=a[i][0];
     }
-    if (!tEnd) CS.m[v] = r; return r;
+    if(!end) liveRun.set(a,{start,last:a[a.length-1]});
+    return start;
+  }
+  function covStart(v,tEnd) {
+    const t=tEnd||N(), a=S.tr[v];
+    if(tEnd) {
+      const i=idxLE(a,t);
+      return i>=0 && t-a[i][0]<=30000 ? continuous(a,30000,t) : Infinity;
+    }
+    const sec=Math.floor(t/1000);
+    if(CS.s!==sec) { CS.s=sec; CS.m={}; }
+    return CS.m[v]??=(a.length && t-a[a.length-1][0]<=30000 ? continuous(a,30000) : Infinity);
   }
   function addTrade(v, u, buy, T) {
     if (!(u > 0) || !isFinite(u)) return; const l = bucket(v, T || N()); if (buy) l[1] += u; else l[2] += u;
@@ -1659,7 +1703,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   }
   function oiCov(v) {
     const h = S.oiH[v]; if (!h.length || N() - h[h.length - 1][0] > 120000) return Infinity;
-    let s = h[h.length - 1][0]; for (let i = h.length - 2; i >= 0; i--) { if (s - h[i][0] > 390000) break; s = h[i][0]; } return s;
+    return continuous(h,390000);
   }
   function oiAnom(w) {
     const sample = anomalyWindow(PERP, oiCov, w);
@@ -1709,18 +1753,24 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const m = new Map(); for (const v of list) { const a = S.tr[v]; for (let i = Math.max(0, idxLE(a, t0)); i < a.length; i++) { const x = a[i]; if (x[0] < t0) continue; m.set(x[0], (m.get(x[0]) || 0) + x[1] - x[2]); } }
     const ks = [...m.keys()].sort((a, b) => a - b); let c = 0; return ks.map(k => [k, c += m.get(k)]);
   }
+  function halfExtremes(points,mid) {
+    const hi=[-Infinity,-Infinity],lo=[Infinity,Infinity];
+    for(const p of points) {
+      const i=p[0]<mid?0:1;
+      hi[i]=Math.max(hi[i],p[1]); lo[i]=Math.min(lo[i],p[1]);
+    }
+    return [...hi,...lo];
+  }
   const divL = () => Math.min(D1, Math.max(2 * W * 1000, 20 * MIN));
   function divCheck() {
     const t = N(), L = divL(), t0 = t - L, mid = t - L / 2;
     const ps = S.pxH.slice(Math.max(0, idxLE(S.pxH, t0))).filter(p => p[0] >= t0); if (ps.length < 15 || ps[0][0] > t0 + 2 * MIN) return;
-    let pA = -Infinity, pB = -Infinity, qA = Infinity, qB = Infinity;
-    for (const p of ps) { if (p[0] < mid) { pA = Math.max(pA, p[1]); qA = Math.min(qA, p[1]); } else { pB = Math.max(pB, p[1]); qB = Math.min(qB, p[1]); } }
+    const [pA,pB,qA,qB]=halfExtremes(ps,mid);
     if (!isFinite(pA) || !isFinite(pB)) return;
     for (const [kind, list] of [['合约', PERP], ['现货', SPOT]]) {
       const sub = list.filter(v => covStart(v) <= t0 + 30000); if (!sub.length) continue;
       const cs = cumSeries(sub, t0); if (cs.length < 20) continue;
-      let cA = -Infinity, cB = -Infinity, dA = Infinity, dB = Infinity;
-      for (const c of cs) { if (c[0] < mid) { cA = Math.max(cA, c[1]); dA = Math.min(dA, c[1]); } else { cB = Math.max(cB, c[1]); dB = Math.min(dB, c[1]); } }
+      const [cA,cB,dA,dB]=halfExtremes(cs,mid);
       const bear = pB > pA * (1 + 3e-4) && cB < cA, bull = qB < qA * (1 - 3e-4) && dB > dA;
       for (const [typ, on] of [['顶背离', bear], ['底背离', bull]]) {
         const k = kind + typ;
@@ -1807,11 +1857,22 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const ok = await copyTxt(b.dataset.cp); b.classList.toggle('ok', ok); b.textContent = ok ? '已复制' : '复制失败'; setTimeout(() => { b.classList.remove('ok'); b.textContent = '复制'; }, 1500);
   }, true);
   // 导出：最近 7 天的全部提醒，CSV（带 BOM，Excel 直接打开不乱码）
+  function download(name,content,type,delay) {
+    const a=document.createElement('a'), url=URL.createObjectURL(new Blob([content],{type}));
+    a.href=url; a.download=name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),delay);
+  }
+  function csv(rows) {
+    const quote=x=>'"'+String(x??'').replaceAll('"','""')+'"';
+    return '\ufeff'+rows.map(r=>r.map(quote).join(',')).join('\r\n');
+  }
+  function exportCSV(name,rows,delay) { download(name+'.csv',csv(rows),'text/csv;charset=utf-8',delay); }
   function alExport() {
-    const q = x => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"', d2 = t => { const d = new Date(t); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()); };
+    const d2 = t => { const d = new Date(t); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()); };
     const rows = [['时间', '类型', '方向', '内容', '完整地址', '当时价格', '15分钟后涨跌%', '60分钟后涨跌%']].concat(ALOG.filter(a=>!blockedLog(a)).map(a => [d2(a.t), ALN[a.cat] || a.cat, a.kind === 'up' ? '偏多' : a.kind === 'dn' ? '偏空' : '', a.txt, alAddr(a), a.px, typeof a.r15 === 'number' ? a.r15 : '', typeof a.r60 === 'number' ? a.r60 : '']));
-    const blob = new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), u = URL.createObjectURL(blob), el = document.createElement('a');
-    const d = new Date(); el.href = u; el.download = 'BTC提醒记录_' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '_' + p2(d.getHours()) + p2(d.getMinutes()) + '.csv'; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000);
+    const d=new Date();
+    exportCSV('BTC提醒记录_'+d.getFullYear()+p2(d.getMonth()+1)+p2(d.getDate())+'_'+p2(d.getHours())+p2(d.getMinutes()),rows,5000);
   }
   function levels() { return CFG.levels.split(/[,，\s]+/).map(Number).filter(x => x > 1000); }
   function checkPrice() {
@@ -1844,15 +1905,20 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   const withTO = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
   const T6 = u => withTO(getJSON(u), 6000), T12 = u => withTO(getJSON(u), 12000);
   const hlPost = b => withTO(fetch(HL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }), 8000);
+  function positionFields(p,fallback) {
+    const number=x=>fallback===undefined?x:x||fallback;
+    return {szi:+p.szi,entry:+p.entryPx,liq:p.liquidationPx==null?NaN:+p.liquidationPx,
+      ntl:number(Math.abs(+p.positionValue)),upnl:number(+p.unrealizedPnl),lev: p.leverage ? +p.leverage.value : NaN};
+  }
   function btcPos(j) {
     validAccount(j);
     const p = ((j && j.assetPositions) || []).map(x => x && x.position).find(p => p && p.coin === 'BTC'); const t = +j.time||N();
     const acct = +j.marginSummary.accountValue;
     if (!p) return { szi: 0, entry: NaN, liq: NaN, ntl: 0, upnl: 0, lev: NaN, acct, t };
-    return { szi: +p.szi, entry: +p.entryPx, liq: p.liquidationPx == null ? NaN : +p.liquidationPx, ntl: Math.abs(+p.positionValue), upnl: +p.unrealizedPnl, lev: p.leverage ? +p.leverage.value : NaN, acct, t };
+    return { ...positionFields(p), acct, t };
   }
   function whAdd(a, src) {
-    a = String(a).toLowerCase(); if (isBlocked(a)||!/^0x[0-9a-f]{40}$/.test(a)) return false;
+    a = String(a).toLowerCase(); if (isBlocked(a)||!addrOK(a)) return false;
     if (!S.wh[a]) { S.wh[a] = { a, src, n: '', pin: false, seen: N(), last: null }; whPrune(); } else S.wh[a].seen = N(); return !!S.wh[a];
   }
   function whPrune() {
@@ -1864,7 +1930,10 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     if (a === 0) return b > 0 ? '开多' : '开空'; if (b === 0) return a > 0 ? '平多' : '平空'; if (a > 0 !== b > 0) return b > 0 ? '反手做多' : '反手做空';
     if (Math.abs(b) > Math.abs(a)) return b > 0 ? '加多' : '加空'; return b > 0 ? '减多' : '减空';
   }
-  function posTxt(p) { return p.szi === 0 ? '空仓' : (p.szi > 0 ? '多 ' : '空 ') + num(Math.abs(p.szi), Math.abs(p.szi) < 10 ? 2 : 0) + ' BTC'; }
+  const netColor=net=>Math.abs(net) < 1 ? 'mu' : net > 0 ? 'up' : 'dn';
+  const netBTC=(net,px)=>Math.abs(net) < 1 ? '多空相当' : (net > 0 ? '净多 ' : '净空 ') + num(Math.abs(net), 0) + ' BTC' + (px===undefined?'':'（'+usd(Math.abs(net)*px,false)+'）');
+  const sideSize=p=>(p.szi > 0 ? '多 ' : '空 ') + num(Math.abs(p.szi), Math.abs(p.szi) < 10 ? 2 : 0);
+  function posTxt(p) { return p.szi === 0 ? '空仓' : sideSize(p) + ' BTC'; }
   function whUpdate(w, j) {
     if(isBlocked(w.a))return; const cur = btcPos(j), p = w.last; if(p&&p.t>cur.t)return;w.last=cur;
     if(!SM.list[w.a]){
@@ -2001,25 +2070,25 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
           let top = batch[0]; for (const x of batch) if (+x.trade_id > +top.trade_id) top = x; S.pxCb = +top.price;
           if (R.last != null) {
             const nw = batch.filter(x => +x.trade_id > R.last).sort((x, y) => x.trade_id - y.trade_id); const seen = new Set();
-            for (const x of nw) { if (seen.has(x.trade_id)) continue; seen.add(x.trade_id); const T = Math.min(Date.parse(x.time) || N(), N()); trade('cb', x.time + x.side, +x.price, +x.size, x.side === 'sell', '', T); cgT('cb:s', T, (+x.price) * (+x.size), x.side === 'sell'); }
+            for (const x of nw) { if (seen.has(x.trade_id)) continue; seen.add(x.trade_id); const T = Math.min(Date.parse(x.time) || N(), N()); recordFill('cb','cb:s',x.time+x.side,+x.price,+x.size,x.side==='sell',T); }
           }
           R.last = Math.max(R.last || 0, +top.trade_id);
         }
       } catch (e) { R.fails++; if (R.fails >= 3) S.feeds.cb = { ...S.feeds.cb, ok: false, why: 'Coinbase 接口也连不上' }; if (R.fails >= 6) krakenStart(); } finally { R.busy = false; }
     };
     poll(); R.timer = setInterval(poll, 2500);
-    const ut = async () => { try { const j = await T6('https://api.exchange.coinbase.com/products/USDT-USD/ticker'); const u = +j.price; if (u > 0.9 && u < 1.1) {S.usdt=u;S.fxAt=N();} } catch (e) { } }; ut(); R.ut = setInterval(ut, 60000);
+    const ut = async () => { try { const j = await T6('https://api.exchange.coinbase.com/products/USDT-USD/ticker'); updateDollar(+j.price); } catch (e) { } }; ut(); R.ut = setInterval(ut, 60000);
   }
   function krakenStart() {
     if (S.cbMode === 'kraken' || S.cbMode === 'none') return; if (S.cbR) { clearInterval(S.cbR.timer); clearInterval(S.cbR.ut); } S.cbMode = 'kraken';
     S.feeds.cb = { ok: false, last: 0, mode: 'kraken', why: '' };
-    WSH.cb = ws('cb', 'wss://ws.kraken.com/v2', s => s.send(JSON.stringify({ method: 'subscribe', params: { channel: 'trade', symbol: ['BTC/USD', 'USDT/USD'], snapshot: true } })), m => {
+    WSH.cb = ws('cb', 'wss://ws.kraken.com/v2', subscribe({ method: 'subscribe', params: { channel: 'trade', symbol: ['BTC/USD', 'USDT/USD'], snapshot: true } }), m => {
       if (m.channel === 'heartbeat') return S.pxCb > 0 ? undefined : false;
       if (m.channel !== 'trade' || !Array.isArray(m.data)) return false;
       for (const x of m.data) {
-        if (x.symbol === 'USDT/USD') { const u = +x.price; if (u > 0.9 && u < 1.1) {S.usdt=u;S.fxAt=N();} continue; }
+        if(x.symbol==='USDT/USD') { updateDollar(+x.price); continue; }
         if (x.symbol !== 'BTC/USD') continue; S.pxCb = +x.price; if (m.type === 'snapshot') continue;
-        trade('cb', String(x.timestamp) + x.side, +x.price, +x.qty, x.side === 'buy','',Date.parse(x.timestamp)); cgT('kr:s', Date.parse(x.timestamp) || N(), (+x.price) * (+x.qty), x.side === 'buy');
+        recordFill('cb','kr:s',String(x.timestamp)+x.side,+x.price,+x.qty,x.side==='buy',Date.parse(x.timestamp));
       }
     }, 30000, JSON.stringify({ method: 'ping' }));
     setTimeout(() => { if (S.cbMode === 'kraken' && !(S.pxCb > 0)) { S.cbMode = 'none'; if (WSH.cb) WSH.cb.stop(); S.feeds.cb = { ok: false, last: 0, mode: 'none', why: 'Coinbase 和 Kraken 都连不上' }; } }, 30000);
@@ -2027,15 +2096,12 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   function watchdog() {
     const t = N(); if (!S.started) return; const ru = CFG.restUsed || (CFG.restUsed = {});
     // 上次就是靠接口轮询的场所，这次 5 秒没数据就直接切，不再等 20 秒
-    const lim = v => ru[v] && t - ru[v] < 7 * D1 ? 4000 : 20000;
-    for (const v of ['bn', 'spot']) {
-      if (S.rest[v]) continue;
-      if (live(v)) { if (ru[v]) { delete ru[v]; saveCfg(); } continue; }
-      const f = S.feeds[v] || {}; if (t - (f.last || S.started) > lim(v)) restStart(v);
-    }
-    if (S.cbMode === 'ws') {
-      if (live('cb')) { if (ru.cb) { delete ru.cb; saveCfg(); } }
-      else { const f = S.feeds.cb || {}; if (t - (f.last || S.started) > lim('cb')) cbRestStart(); }
+    for(const v of ['bn','spot','cb']) {
+      const cb=v==='cb';
+      if(cb ? S.cbMode!=='ws' : S.rest[v]) continue;
+      if(live(v)) { if(ru[v]) { delete ru[v]; saveCfg(); } continue; }
+      const wait=ru[v] && t-ru[v]<7*D1 ? 4000 : 20000;
+      if(t-(S.feeds[v]?.last||S.started)>wait) cb ? cbRestStart() : restStart(v);
     }
   }
   function feedTip(k, n) {
@@ -2045,66 +2111,90 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     return n + '：' + (ok ? '正常' : f.ok ? '已连接但没有数据' : '未连接') + m + (f.why && !ok ? '；' + f.why : '');
   }
 
+  function updateDollar(u) {
+    if (u>.9 && u<1.1) { S.usdt=u; S.fxAt=N(); }
+  }
+  // 一次解码，分别送到场所统计与所选交易对。币本位的美元面值不经过 BTC 反算。
+  function recordFill(v,market,key,px,qty,buy,time,usd=px*qty,who='') {
+    trade(v,key,px,qty,buy,who,time);
+    if(market) cgT(market,time,usd,buy);
+  }
+  function subscribe(...messages) {
+    return socket=>{ for(const message of messages) socket.send(JSON.stringify(message)); };
+  }
   function start() {
-    S.started = N();
-    WSH.bn = ws('bn', 'wss://fstream.binance.com/market/stream?streams=btcusdt@aggTrade/btcusdc@aggTrade/btcusdt@markPrice@1s/btcusdt@forceOrder/btcusdc@forceOrder', null, m => {
-      const d = m.data; if (!d) return false;
-      if (d.e === 'aggTrade') trade('bn', d.s + d.a, +d.p, +d.q, !d.m,'',+d.T);
-      else if (d.e === 'markPriceUpdate') { if (d.s && d.s !== 'BTCUSDT') return; if(dsNum(d.r)){S.fr.bn=+d.r*100;S.frAt=+d.E||N();dsSample(DESK.rate,S.frAt,S.fr.bn);} S.mk.bn = +d.p; S.ix.bn = +d.i; S.nextFund = +d.T; }
-      else if (d.e === 'forceOrder') { const o = d.o, px = +o.ap || +o.p; addLiq(+o.T, o.S === 'SELL', (+o.z || +o.q) * px, '币安', px); }
-    });
-    // 币安币本位 BTCUSD 永续：每张 100 美元
-    WSH.bnc = ws('bnc', 'wss://dstream.binance.com/stream?streams=btcusd_perp@aggTrade/btcusd_perp@forceOrder', null, m => {
-      const d = m.data; if (!d || S.rest.bn) return false;
-      if (d.e === 'aggTrade') { const px = +d.p; trade('bn', 'c' + d.a, px, (+d.q) * 100 / px, !d.m,'',+d.T); }
-      else if (d.e === 'forceOrder') { const o = d.o, px = +o.ap || +o.p; addLiq(+o.T, o.S === 'SELL', (+o.z || +o.q) * 100, '币安', px); }
-      else return false;
-    });
-    WSH.spot = ws('spot', 'wss://stream.binance.com:9443/stream?streams=btcusdt@aggTrade/btcfdusd@aggTrade/btcusdc@aggTrade', null, m => {
-      const d = m.data; if (!d || d.e !== 'aggTrade') return false;
-      if (!d.s || d.s === 'BTCUSDT') S.pxSpot = +d.p; trade('spot', (d.s || '') + d.a, +d.p, +d.q, !d.m,'',+d.T);
-    });
-    WSH.cb = ws('cb', 'wss://ws-feed.exchange.coinbase.com', s => s.send(JSON.stringify({ type: 'subscribe', product_ids: ['BTC-USD', 'USDT-USD'], channels: ['matches'] })), m => {
+    S.started=N();
+    const binance=(name,url)=>{
+      const coin=name==='bnc',spot=name==='spot';
+      WSH[name]=ws(name,url,null,({data:d})=>{
+        if(!d || coin&&S.rest.bn) return false;
+        if(d.e==='aggTrade') {
+          if(spot&&(!d.s||d.s==='BTCUSDT')) S.pxSpot=+d.p;
+          const id=coin?'c':spot?d.s||'':d.s;
+          trade(spot?'spot':'bn',id+d.a,+d.p,coin?+d.q*100/d.p:+d.q,!d.m,'',+d.T);
+        } else if(spot) return false;
+        else if(d.e==='forceOrder') {
+          const o=d.o, px=+o.ap||+o.p;
+          addLiq(+o.T,o.S==='SELL',(+o.z||+o.q)*(coin?100:px),'币安',px);
+        } else if(coin) return false;
+        else if(d.e==='markPriceUpdate') {
+          if(d.s&&d.s!=='BTCUSDT') return;
+          if(dsNum(d.r)) { S.fr.bn=+d.r*100; S.frAt=+d.E||N(); dsSample(DESK.rate,S.frAt,S.fr.bn); }
+          S.mk.bn=+d.p; S.ix.bn=+d.i; S.nextFund=+d.T;
+        }
+      });
+    };
+    binance('bn', 'wss://fstream.binance.com/market/stream?streams=btcusdt@aggTrade/btcusdc@aggTrade/btcusdt@markPrice@1s/btcusdt@forceOrder/btcusdc@forceOrder');
+    binance('bnc', 'wss://dstream.binance.com/stream?streams=btcusd_perp@aggTrade/btcusd_perp@forceOrder');
+    binance('spot', 'wss://stream.binance.com:9443/stream?streams=btcusdt@aggTrade/btcfdusd@aggTrade/btcusdc@aggTrade');
+    WSH.cb = ws('cb', 'wss://ws-feed.exchange.coinbase.com', subscribe({ type: 'subscribe', product_ids: ['BTC-USD', 'USDT-USD'], channels: ['matches'] }), m => {
       if (m.type !== 'match' && m.type !== 'last_match') return false;
-      if (m.product_id === 'USDT-USD') { const u = +m.price; if (u > 0.9 && u < 1.1) {S.usdt=u;S.fxAt=N();} return false; }
+      if(m.product_id==='USDT-USD') { updateDollar(+m.price); return false; }
       S.pxCb = +m.price; if (m.type === 'last_match') return;
-      trade('cb', m.taker_order_id, +m.price, +m.size, m.side === 'sell','',Date.parse(m.time)); cgT('cb:s', Date.parse(m.time) || N(), (+m.price) * (+m.size), m.side === 'sell');
+      recordFill('cb','cb:s',m.taker_order_id,+m.price,+m.size,m.side==='sell',Date.parse(m.time));
     });
-    ws('up', 'wss://api.upbit.com/websocket/v1', s => s.send(JSON.stringify([{ ticket: 'btcflow-' + Math.random().toString(36).slice(2) }, { type: 'trade', codes: ['KRW-BTC', 'KRW-USDT'] }, { format: 'SIMPLE' }])), m => {
+    ws('up', 'wss://api.upbit.com/websocket/v1', subscribe([{ ticket: 'btcflow-' + Math.random().toString(36).slice(2) }, { type: 'trade', codes: ['KRW-BTC', 'KRW-USDT'] }, { format: 'SIMPLE' }]), m => {
       if (m.status === 'UP') return; if (m.ty !== 'trade') return false;
       if (m.cd === 'KRW-USDT') { S.krw.usdt=+m.tp; S.krw.fxAt=+m.ttms||N(); return; }
       if (m.cd !== 'KRW-BTC') return false; S.krw.btc=+m.tp;S.krw.btcAt=+m.ttms||N();
       if (m.st === 'SNAPSHOT' || !(S.krw.usdt>0&&N()-S.krw.fxAt<300000)) return;
       trade('up', String(m.ttms) + m.ab, (+m.tp) / S.krw.usdt, +m.tv, m.ab === 'BID','',+m.ttms);
     }, 20000, 'PING');
-    const BY = {};
-    ws('by', 'wss://stream.bybit.com/v5/public/linear', s => s.send(JSON.stringify({ op: 'subscribe', args: ['tickers.BTCUSDT', 'allLiquidation.BTCUSDT', 'publicTrade.BTCUSDT'] })), m => {
-      if (!m.topic) return false;
-      if (m.topic === 'publicTrade.BTCUSDT' && Array.isArray(m.data)) m.data.forEach(x => { trade('by', x.T + x.S, +x.p, +x.v, x.S === 'Buy','',+x.T); cgT('by:p', +x.T, (+x.p) * (+x.v), x.S === 'Buy'); });
-      else if (m.topic === 'tickers.BTCUSDT' && m.data) {
-        Object.assign(BY, m.data); if (BY.openInterest) setOI('by', +BY.singleOpenInterest>0?+BY.singleOpenInterest:(+BY.openInterest)/2);
-        if (BY.fundingRate) S.fr.by = (+BY.fundingRate) * 100; if (BY.markPrice) S.mk.by = +BY.markPrice; if (BY.indexPrice) S.ix.by = +BY.indexPrice;
-        if (!S.nextFund && BY.nextFundingTime) S.nextFund = +BY.nextFundingTime;
-      }
-      else if (m.topic === 'allLiquidation.BTCUSDT' && Array.isArray(m.data)) m.data.forEach(x => addLiq(+x.T, x.S === 'Buy', (+x.v) * (+x.p), 'Bybit', +x.p));
-    },
-      20000, JSON.stringify({ op: 'ping' }));
-    // Bybit 币本位 BTCUSD：数量单位是美元
-    ws('byi', 'wss://stream.bybit.com/v5/public/inverse', s => s.send(JSON.stringify({ op: 'subscribe', args: ['publicTrade.BTCUSD', 'allLiquidation.BTCUSD'] })), m => {
-      if (m.topic === 'publicTrade.BTCUSD' && Array.isArray(m.data)) m.data.forEach(x => { const px = +x.p; if (px > 0) trade('by', 'i' + (x.i || x.T + x.S), px, (+x.v) / px, x.S === 'Buy','',+x.T); cgT('by:p', +x.T, +x.v, x.S === 'Buy'); });
-      else if (m.topic === 'allLiquidation.BTCUSD' && Array.isArray(m.data)) m.data.forEach(x => addLiq(+x.T, x.S === 'Buy', +x.v, 'Bybit', +x.p));
-      else return false;
-    }, 20000, JSON.stringify({ op: 'ping' }));
-    ws('bys', 'wss://stream.bybit.com/v5/public/spot', s => { for (const a of ['publicTrade.BTCUSDT', 'publicTrade.BTCUSDC']) s.send(JSON.stringify({ op: 'subscribe', args: [a] })); }, m => {
-      if (!m.topic || !m.topic.startsWith('publicTrade.') || !Array.isArray(m.data)) return false;
-      m.data.forEach(x => { trade('bys', x.i || (x.T + x.S), +x.p, +x.v, x.S === 'Buy','',+x.T); if (m.topic === 'publicTrade.BTCUSDT') cgT('by:s', +x.T, (+x.p) * (+x.v), x.S === 'Buy'); });
-    }, 20000, JSON.stringify({ op: 'ping' }));
+    const BY={};
+    function bybit(v,kind,channels) {
+      const spot=v==='bys', inverse=v==='byi', symbol=inverse?'BTCUSD':'BTCUSDT';
+      const groups=spot?channels.map(c=>[c]):[channels];
+      const open=subscribe(...groups.map(args=>({op:'subscribe',args})));
+      ws(v,'wss://stream.bybit.com/v5/public/'+kind,open,({topic,data})=>{
+        if(!topic) return false;
+        if(v==='by' && topic==='tickers.BTCUSDT' && data) {
+          Object.assign(BY, data); if (BY.openInterest) setOI('by', +BY.singleOpenInterest>0?+BY.singleOpenInterest:(+BY.openInterest)/2);
+          if (BY.fundingRate) S.fr.by = (+BY.fundingRate) * 100; if (BY.markPrice) S.mk.by = +BY.markPrice; if (BY.indexPrice) S.ix.by = +BY.indexPrice;
+          if (!S.nextFund && BY.nextFundingTime) S.nextFund = +BY.nextFundingTime;
+          return;
+        }
+        const trades=spot?topic.startsWith('publicTrade.'):topic==='publicTrade.'+symbol;
+        const liq=!spot&&topic==='allLiquidation.'+symbol;
+        if(!Array.isArray(data)||!trades&&!liq) return v==='by'?undefined:false;
+        for(const x of data) {
+          const px=+x.p, buy=x.S==='Buy', t=+x.T, usd=inverse?+x.v:px*x.v;
+          if(liq) { addLiq(t,buy,usd,'Bybit',px); continue; }
+          const key=inverse?'i'+(x.i||x.T+x.S):spot&&x.i||x.T+x.S;
+          const market=spot ? topic==='publicTrade.BTCUSDT'&&'by:s' : 'by:p';
+          if(inverse&&!(px>0)) cgT(market,t,usd,buy);
+          else recordFill(spot?'bys':'by',market,key,px,inverse?usd/px:+x.v,buy,t,usd);
+        }
+      },20000,JSON.stringify({op:'ping'}));
+    }
+    bybit('by','linear',['tickers.BTCUSDT','allLiquidation.BTCUSDT','publicTrade.BTCUSDT']);
+    bybit('byi','inverse',['publicTrade.BTCUSD','allLiquidation.BTCUSD']);
+    bybit('bys','spot',['publicTrade.BTCUSDT','publicTrade.BTCUSDC']);
     // Deribit 永续：数量单位是美元；成交里带强平标记（T = 吃单方被强平，M = 挂单方被强平）
-    ws('dr', 'wss://www.deribit.com/ws/api/v2', s => s.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'public/subscribe', params: { channels: ['trades.BTC-PERPETUAL.100ms', 'ticker.BTC-PERPETUAL.agg2'] } })), m => {
+    ws('dr', 'wss://www.deribit.com/ws/api/v2', subscribe({ jsonrpc: '2.0', id: 1, method: 'public/subscribe', params: { channels: ['trades.BTC-PERPETUAL.100ms', 'ticker.BTC-PERPETUAL.agg2'] } }), m => {
       const p = m.params; if (m.method !== 'subscription' || !p) return m.id === 9 || m.id === 1 ? undefined : false;
       if (p.channel === 'trades.BTC-PERPETUAL.100ms' && Array.isArray(p.data)) for (const x of p.data) {
         const px = +x.price, u = +x.amount, buy = x.direction === 'buy', T = +x.timestamp || N(); if (!(px > 0) || !(u > 0)) continue;
-        trade('dr', x.trade_id, px, u / px, buy, '', T); cgT('dr:p', T, u, buy);
+        recordFill('dr','dr:p',x.trade_id,px,u/px,buy,T,u);
         if (x.liquidation) { if (String(x.liquidation).includes('T')) addLiq(T, !buy, u, 'Deribit', px); if (String(x.liquidation).includes('M')) addLiq(T + 1, buy, u, 'Deribit', px); }
       }
       else if (p.channel === 'ticker.BTC-PERPETUAL.agg2' && p.data) {
@@ -2113,29 +2203,40 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       }
       else return false;
     }, 30000, JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'public/test' }));
-    ws('okx', 'wss://ws.okx.com:443/ws/v5/public', s => s.send(JSON.stringify({ op: 'subscribe', args: [{ channel: 'trades', instId: 'BTC-USDT-SWAP' }, { channel: 'trades', instId: 'BTC-USD-SWAP' }, { channel: 'trades', instId: 'BTC-USDT' }, { channel: 'trades', instId: 'BTC-USDC' }, { channel: 'open-interest', instId: 'BTC-USDT-SWAP' }, { channel: 'funding-rate', instId: 'BTC-USDT-SWAP' }, { channel: 'mark-price', instId: 'BTC-USDT-SWAP' }, { channel: 'index-tickers', instId: 'BTC-USDT' }, { channel: 'liquidation-orders', instType: 'SWAP' }] })), m => {
+    const swap='BTC-USDT-SWAP', inverse='BTC-USD-SWAP', spot='BTC-USDT';
+    const instruments=(channel,...ids)=>ids.map(instId=>({channel,instId}));
+    const okChannels=[...instruments('trades',swap,inverse,spot,'BTC-USDC'),
+      ...['open-interest','funding-rate','mark-price'].flatMap(c=>instruments(c,swap)),
+      ...instruments('index-tickers',spot),{channel:'liquidation-orders',instType:'SWAP'}];
+    ws('okx','wss://ws.okx.com:443/ws/v5/public',subscribe({op:'subscribe',args:okChannels}),m=>{
       const ch = m.arg && m.arg.channel; if (!ch || !Array.isArray(m.data)) return false; const d = m.data[0];
       if (ch === 'trades') m.data.forEach(x => {
-        const id = x.instId || m.arg.instId, px = +x.px, k = id + (x.tradeId || x.ts + x.side);
-        if (id === 'BTC-USDT-SWAP') { trade('okx', k, px, (+x.sz) * 0.01, x.side === 'buy','',+x.ts); cgT('okx:p', +x.ts, px * (+x.sz) * 0.01, x.side === 'buy'); }
-        else if (id === 'BTC-USD-SWAP') { if (px > 0) trade('okx', k, px, (+x.sz) * 100 / px, x.side === 'buy','',+x.ts); cgT('okx:p', +x.ts, (+x.sz) * 100, x.side === 'buy'); }
-        else if (id === 'BTC-USDT' || id === 'BTC-USDC') { trade('okxs', k, px, +x.sz, x.side === 'buy','',+x.ts); S.feeds.okxs = { ok: true, last: N() }; if (id === 'BTC-USDT') cgT('okx:s', +x.ts, px * (+x.sz), x.side === 'buy'); }
+        const id=x.instId||m.arg.instId,px=+x.px,k=id+(x.tradeId||x.ts+x.side),buy=x.side==='buy',t=+x.ts,q=+x.sz;
+        if(id===swap) recordFill('okx','okx:p',k,px,q*.01,buy,t,px*q*.01);
+        else if(id===inverse) {
+          if(px>0) recordFill('okx','okx:p',k,px,q*100/px,buy,t,q*100);
+          else cgT('okx:p',t,q*100,buy);
+        } else if(id===spot||id==='BTC-USDC') {
+          recordFill('okxs',id===spot&&'okx:s',k,px,q,buy,t);
+          S.feeds.okxs={ok:true,last:N()};
+        }
       });
       else if (ch === 'open-interest') { if (d) setOI('okx', +d.oiCcy); }
       else if (ch === 'funding-rate') { if (dsNum(d?.fundingRate)) S.fr.okx = (+d.fundingRate) * 100; }
       else if (ch === 'mark-price') { if (d) S.mk.okx = +d.markPx; }
       else if (ch === 'index-tickers') { if (d) S.ix.okx = +d.idxPx; }
       else if (ch === 'liquidation-orders') m.data.forEach(x => {
-        if (x.instId !== 'BTC-USDT-SWAP' && x.instId !== 'BTC-USD-SWAP') return; const inv = x.instId === 'BTC-USD-SWAP';
+        if(x.instId!==swap && x.instId!==inverse) return; const inv=x.instId===inverse;
         (x.details || []).forEach(z => addLiq(+z.ts, z.posSide === 'long' || (z.posSide === 'net' && z.side === 'sell'), inv ? (+z.sz) * 100 : (+z.sz) * 0.01 * (+z.bkPx), 'OKX', +z.bkPx));
       });
     },
       25000, 'ping');
-    ws('bg', 'wss://ws.bitget.com/v2/ws/public', s => s.send(JSON.stringify({ op: 'subscribe', args: [{ instType: 'USDT-FUTURES', channel: 'trade', instId: 'BTCUSDT' }, { instType: 'USDT-FUTURES', channel: 'ticker', instId: 'BTCUSDT' }, { instType: 'SPOT', channel: 'trade', instId: 'BTCUSDT' }] })), m => {
+    ws('bg', 'wss://ws.bitget.com/v2/ws/public', subscribe({ op: 'subscribe', args: [{ instType: 'USDT-FUTURES', channel: 'trade', instId: 'BTCUSDT' }, { instType: 'USDT-FUTURES', channel: 'ticker', instId: 'BTCUSDT' }, { instType: 'SPOT', channel: 'trade', instId: 'BTCUSDT' }] }), m => {
       const ch = m.arg && m.arg.channel; if (!ch || !Array.isArray(m.data)) return false;
       if (ch === 'trade') {
         if (m.action === 'snapshot') return; const sp = m.arg.instType === 'SPOT', v = sp ? 'bgs' : 'bg';
-        m.data.forEach(x => { trade(v, (x.tradeId || x.ts) + x.side, +x.price, +x.size, x.side === 'buy','',+x.ts); cgT(sp ? 'bg:s' : 'bg:p', +x.ts, (+x.price) * (+x.size), x.side === 'buy'); }); if (sp) S.feeds.bgs = { ok: true, last: N() };
+        for(const x of m.data) recordFill(v,sp?'bg:s':'bg:p',(x.tradeId||x.ts)+x.side,+x.price,+x.size,x.side==='buy',+x.ts);
+        if(sp) S.feeds.bgs={ok:true,last:N()};
       }
       else if (ch === 'ticker') {
         const d = m.data[0]; if (!d) return; if (+d.holdingAmount > 0) setOI('bg', +d.holdingAmount);
@@ -2143,14 +2244,14 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
         if (!S.nextFund && +d.nextFundingTime) S.nextFund = +d.nextFundingTime;
       }
     }, 30000, 'ping');
-    ws('hl', 'wss://api.hyperliquid.xyz/ws', s => {
-      s.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'activeAssetCtx', coin: 'BTC' } }));
-      s.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'trades', coin: 'BTC' } }));
-    }, m => {
+    const hlChannels=['activeAssetCtx','trades'].map(type=>({method:'subscribe',subscription:{type,coin:'BTC'}}));
+    ws('hl','wss://api.hyperliquid.xyz/ws',subscribe(...hlChannels),m=>{
       if (m.channel === 'trades' && Array.isArray(m.data)) m.data.forEach(x => {
         const buy = x.side === 'B', address = Array.isArray(x.users) ? x.users[buy ? 0 : 1] : '';
           const u = typeof address === 'string' && /^0x[0-9a-f]{40}$/i.test(address) ? address.toLowerCase() : '';
-        trade('hl', x.time + x.side + u, +x.px, +x.sz, buy, u,+x.time); cgT('hl:p', +x.time, (+x.px) * (+x.sz), buy); if (u) hlTaker(u, buy, (+x.px) * (+x.sz), +x.px);
+        const px=+x.px,qty=+x.sz,usd=px*qty;
+        recordFill('hl','hl:p',x.time+x.side+u,px,qty,buy,+x.time,usd,u);
+        if(u) hlTaker(u,buy,usd,px);
       });
       else if (m.channel === 'activeAssetCtx' && m.data && m.data.ctx) {
         const c = m.data.ctx; setOI('hl', +c.openInterest); if(dsNum(c.funding)) S.fr.hl = (+c.funding) * 8 * 100;
@@ -2174,13 +2275,13 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   }
   function rgStart(k) {
     if (RGW[k] || k === 'us' || k === 'kr') return; S.rg[k] = {}; const tk = () => 'btcflow-' + Math.random().toString(36).slice(2);
-    if (k === 'kb') RGW[k] = [ws('rg_kb', 'wss://ws-api.bithumb.com/websocket/v1', s => s.send(JSON.stringify([{ ticket: tk() }, { type: 'ticker', codes: ['KRW-BTC', 'KRW-USDT'] }, { format: 'DEFAULT' }])), m => {
+    if (k === 'kb') RGW[k] = [ws('rg_kb', 'wss://ws-api.bithumb.com/websocket/v1', subscribe([{ ticket: tk() }, { type: 'ticker', codes: ['KRW-BTC', 'KRW-USDT'] }, { format: 'DEFAULT' }]), m => {
       const cd = m.code || m.cd, px = +(m.trade_price || m.tp); if (!(px > 0)) return false; if (cd === 'KRW-BTC') rgSet('kb', px); else if (cd === 'KRW-USDT') rgSet('kb', 0, px); else return false;
     })];
-    else if (k === 'jp') RGW[k] = [ws('rg_jp', 'wss://ws.lightstream.bitflyer.com/json-rpc', s => s.send(JSON.stringify({ jsonrpc: '2.0', method: 'subscribe', params: { channel: 'lightning_ticker_BTC_JPY' } })), m => {
+    else if (k === 'jp') RGW[k] = [ws('rg_jp', 'wss://ws.lightstream.bitflyer.com/json-rpc', subscribe({ jsonrpc: '2.0', method: 'subscribe', params: { channel: 'lightning_ticker_BTC_JPY' } }), m => {
       const x = m && m.params && m.params.message; if (!x || x.product_code !== 'BTC_JPY') return false; const px = mid(x.best_bid, x.best_ask, x.ltp); if (!(px > 0)) return false; rgSet('jp', px);
     })];
-    else if (k === 'au') RGW[k] = [ws('rg_au', 'wss://socket.btcmarkets.net/v2', s => s.send(JSON.stringify({ marketIds: ['BTC-AUD', 'USDT-AUD'], channels: ['tick', 'heartbeat'], messageType: 'subscribe' })), m => {
+    else if (k === 'au') RGW[k] = [ws('rg_au', 'wss://socket.btcmarkets.net/v2', subscribe({ marketIds: ['BTC-AUD', 'USDT-AUD'], channels: ['tick', 'heartbeat'], messageType: 'subscribe' }), m => {
       if (m.messageType !== 'tick') return false; const px = mid(m.bestBid, m.bestAsk, m.lastPrice); if (!(px > 0)) return false;
       if (m.marketId === 'BTC-AUD') rgSet('au', px); else if (m.marketId === 'USDT-AUD') rgSet('au', 0, px); else return false;
     })];
@@ -2194,7 +2295,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   function krkSync() {
     const sy = []; if (CFG.prem.includes('jp')) sy.push('USDT/JPY'); if (CFG.prem.includes('eu')) sy.push('BTC/EUR', 'USDT/EUR');
     const key = sy.join(','); if (RGW._kk === key) return; if (RGW._krk) { RGW._krk.stop(); RGW._krk = null; delete S.feeds.rg_krk; } RGW._kk = key; if (!sy.length) return;
-    RGW._krk = ws('rg_krk', 'wss://ws.kraken.com/v2', s => s.send(JSON.stringify({ method: 'subscribe', params: { channel: 'ticker', symbol: sy } })), m => {
+    RGW._krk = ws('rg_krk', 'wss://ws.kraken.com/v2', subscribe({ method: 'subscribe', params: { channel: 'ticker', symbol: sy } }), m => {
       if (m.channel === 'heartbeat') return; if (m.channel !== 'ticker' || !Array.isArray(m.data)) return false;
       for (const x of m.data) {
         const px = mid(x.bid, x.ask, x.last); if (!(px > 0)) continue;
@@ -2370,8 +2471,12 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     let s = by[W], l = by[W < 14400 ? 14400 : 86400]; if (W === 86400) { s = by[14400]; l = by[86400]; }
     const ds = dirQ(s), dl = dirQ(l), sn = TFL[s.w], ln = TFL[l.w], qs = s.q ? QN[s.q[2]] : '', ql = l.q ? QN[l.q[2]] : '';
     let txt, c, chip;
-    if (ds > 0 && dl < 0) { txt = sn + '在涨（' + qs + '），' + ln + '在跌（' + ql + '）：短线反弹，逆 ' + ln + ' 方向' + (s.q && s.q[2] === 'SC' ? '；靠空头回补，缺少新资金' : ''); c = 'warn'; chip = '反弹·逆' + TFN[l.w]; }
-    else if (ds < 0 && dl > 0) { txt = sn + '在跌（' + qs + '），' + ln + '在涨（' + ql + '）：短线回落，逆 ' + ln + ' 方向' + (s.q && s.q[2] === 'LD' ? '；多头去杠杆为主' : ''); c = 'warn'; chip = '回落·逆' + TFN[l.w]; }
+    if (ds*dl<0) {
+      const up=ds>0, action=up?'反弹':'回落';
+      const reason=s.q?.[2]===(up?'SC':'LD') ? (up?'；靠空头回补，缺少新资金':'；多头去杠杆为主') : '';
+      txt=sn+(up?'在涨':'在跌')+'（'+qs+'），'+ln+(up?'在跌':'在涨')+'（'+ql+'）：短线'+action+'，逆 '+ln+' 方向'+reason;
+      c='warn'; chip=action+'·逆'+TFN[l.w];
+    }
     else if (ds !== 0 && ds === dl) { txt = sn + '和' + ln + '同向' + (ds > 0 ? '上涨' : '下跌') + '（' + qs + ' / ' + ql + '）'; c = ds > 0 ? 'up' : 'dn'; chip = '同向' + (ds > 0 ? '↑' : '↓'); }
     else { txt = sn + (qs ? '：' + qs : '') + '；' + ln + (ql ? '：' + ql : '') + '。至少一个周期价格和持仓变化太小，方向不明'; c = 'mu'; chip = '方向不明'; }
     let sub = ''; if (s.P && s.SP && isFinite(s.P.sh) && isFinite(s.SP.sh)) {
@@ -2404,7 +2509,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       const a = r[k]; if (!a) return ['—', 'mu', '无数据']; if (a.na) return ['—', 'mu', '这个周期历史不够，不计算'];
       if (a.wait || !isFinite(a.score)) return ['—', 'mu', '还需积累']; return [xf(a.score) + '×', a.score >= 3 ? 'warn' : a.score >= 1.5 ? '' : 'mu', anTip(a, '净主动买卖')];
     };
-    setHTML($('mt-t'), '<tr><th>指标</th>' + st.map(r => '<th' + (r.w === W ? ' class="cur"' : '') + '>' + TFN[r.w] + '</th>').join('') + '</tr>' +
+    setHTML('mt-t', '<tr><th>指标</th>' + st.map(r => '<th' + (r.w === W ? ' class="cur"' : '') + '>' + TFN[r.w] + '</th>').join('') + '</tr>' +
       row('价格', r => r.pp == null ? ['—', 'mu', '价格历史不够'] : [pct(r.pp), cls(r.pp)]) +
       row('持仓', r => r.oc == null ? ['—', 'mu', '持仓历史不够这个周期'] : [pct(r.oc), cls(r.oc), '计入：' + r.ocUse.map(vn).join('、')], '按币计合约持仓量的变化') +
       row('判断', r => r.q ? [QS[r.q[2]], r.q[1], r.q[0]] : ['—', 'mu', '价格或持仓历史不够'], '价格和持仓组合：新多 / 回补 / 新空 / 去杠杆') +
@@ -2415,8 +2520,8 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       row('基差', avg('bs', x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1)), '永续相对现货指数的溢价，单位 bp') +
       CFG.prem.map((k, i) => row(REG[k].n + '溢价', avg('p' + (i + 1), x => REG[k].u === 'bp' ? (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1) : (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2) + '%'), REG[k].src + ' 相对币安的溢价均值' + (REG[k].u === 'bp' ? '，单位 bp（0.01%）' : ''))).join('') +
       row('异常·合约', an('aP'), '净主动买卖额是常态的几倍（和过去同长度时段的中位数比）') + row('异常·现货', an('aS')));
-    verdict('mt', M.txt, M.c); setText($('mt-s'), M.sub);
-    setText($('mt-h'), '对比：' + TFN[M.sw] + ' vs ' + TFN[M.lw]);
+    verdict('mt', M.txt, M.c); setText('mt-s', M.sub);
+    setText('mt-h', '对比：' + TFN[M.sw] + ' vs ' + TFN[M.lw]);
   }
 
   // ---------- 只在内容变了时才重画的卡片（交易员、信号），免得每秒重建打断滚动和悬停 ----------
@@ -2435,33 +2540,39 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     return '<span class="' + (r >= 0.5 ? 'dn' : 'up') + '">' + (r >= 0.5 ? '多 ' + pctL : '空 ' + (100 - pctL)) + '%</span><span class="lqr" title="' + esc('多单 ' + pctL + '% / 空单 ' + (100 - pctL) + '%' + (L > 0 && Sh > 0 ? '，多空比 ' + (L / Sh).toFixed(1) + ' : 1' : '')) + '"><i style="width:' + pctL + '%"></i></span>'; };
   function renderLiq(t, width) {
     const lc = liqCov(), sel = CFG.liqWin, [nm, bk, nb] = LQW[sel] || LQW[3600];
-    setText($('lq-h'), ['by','okx','dr','bn'].filter(k=>live(k)&&!S.rest[k]).map(vn).join(' · ')||'暂无实时连接');
+    setText('lq-h', ['by','okx','dr','bn'].filter(k=>live(k)&&!S.rest[k]).map(vn).join(' · ')||'暂无实时连接');
     const wins = [900, 3600, 14400, 43200, 86400].filter(x => x === sel || x !== 43200).map(x => [x, LQW[x][0]]);
     const amounts = Object.fromEntries(wins.map(([sec]) => [sec,liqSum(sec,t)]));
     const pc = sec => !(lc <= t - sec * 1000 + 60e3) ? '<span class="mu" title="' + esc('这个窗口里有的场所记录不全：' + liqTip()) + '"> ·</span>' : '';
-    setHTML($('lq-t'), '<tr><th>窗口</th><th>多单被强平</th><th>空单被强平</th><th>合计</th><th>多单占比</th></tr>' + wins.map(([sec, n]) => { const [L, Sh] = amounts[sec]; return '<tr' + (sec === sel ? ' class="tot"' : '') + '><td>' + n + pc(sec) + '</td><td class="dn">' + usd(L, false) + '</td><td class="up">' + usd(Sh, false) + '</td><td>' + usd(L + Sh, false) + '</td><td>' + lqRatio(L, Sh) + '</td></tr>'; }).join(''));
+    setHTML('lq-t', tableHead('窗口','多单被强平','空单被强平','合计','多单占比') + wins.map(([sec, n]) => { const [L, Sh] = amounts[sec]; return '<tr' + (sec === sel ? ' class="tot"' : '') + '><td>' + n + pc(sec) + '</td><td class="dn">' + usd(L, false) + '</td><td class="up">' + usd(Sh, false) + '</td><td>' + usd(L + Sh, false) + '</td><td>' + lqRatio(L, Sh) + '</td></tr>'; }).join(''));
     // 柱状图：上 = 空单被强平（被迫买入），下 = 多单被强平（被迫卖出）；柱子粗细跟着周期变
     const svg = $('lq-c'), w = width || 300, b0=t-sel*1000, Lb = new Array(nb).fill(0), Sb = new Array(nb).fill(0);
     for (const x of S.liq) { if(x[0]<=b0||x[0]>t) continue; const i=Math.ceil((x[0]-b0)/bk)-1; if (i >= 0 && i < nb) { if (x[1] === 'L') Lb[i] += x[2]; else Sb[i] += x[2]; } }
     const mxb = Math.max(...Lb, ...Sb), mid = 41, sy = mxb > 0 ? 27 / mxb : 0, bw = w / nb, bkn = bk >= H1 ? '一小时' : bk / MIN + ' 分钟', every = Math.max(1, Math.round(nb / 4));
-    let o = '<line x1="0" x2="' + w + '" y1="' + mid + '" y2="' + mid + '" stroke="' + K.rule2 + '"/>';
+    let o=svgLine(0,w,mid,mid,K.rule2);
     let left=hm(b0);
     if (mxb>0) for (let i = 0; i < nb; i++) {
       const x = (i * bw + 1).toFixed(1), ww = Math.max(1, bw - 2).toFixed(1), r = lqShare(Lb[i], Sb[i]);
       const right=hm(b0+(i+1)*bk);
       const tip = left + '–' + right + '：空单 ' + usd(Sb[i], false) + '，多单 ' + usd(Lb[i], false) + (isFinite(r) ? '（多单占 ' + Math.round(r * 100) + '%）' : '');
-      if (Sb[i] > 0) o += '<rect x="' + x + '" y="' + (mid - Math.max(1, Sb[i] * sy)).toFixed(1) + '" width="' + ww + '" height="' + Math.max(1, Sb[i] * sy).toFixed(1) + '" fill="' + K.up + '" opacity=".85"><title>' + tip + '</title></rect>';
-      if (Lb[i] > 0) o += '<rect x="' + x + '" y="' + mid + '" width="' + ww + '" height="' + Math.max(1, Lb[i] * sy).toFixed(1) + '" fill="' + K.dn + '" opacity=".85"><title>' + tip + '</title></rect>';
-      if (!(Sb[i] > 0) && !(Lb[i] > 0)) o += '<rect x="' + x + '" y="14" width="' + ww + '" height="54" fill="transparent"><title>' + tip + '</title></rect>';
+      if(Sb[i]>0) {
+        const height=Math.max(1,Sb[i]*sy);
+        o+=svgBox(x,(mid-height).toFixed(1),ww,height.toFixed(1),K.up,'.85',tip);
+      }
+      if(Lb[i]>0) o+=svgBox(x,mid,ww,Math.max(1,Lb[i]*sy).toFixed(1),K.dn,'.85',tip);
+      if(!(Sb[i]>0||Lb[i]>0)) o+=svgBox(x,14,ww,54,'transparent',null,tip);
       if (i % every === 0) o += '<text x="' + x + '" y="83">' + left + '</text>';
       left=right;
     }
     if (mxb > 0) o += '<text x="' + (w - 2) + '" y="9" text-anchor="end">最高' + (bk >= H1 ? '一小时 ' : '一根（' + bkn + '）') + usd(mxb, false) + '</text>';
     setHTML(svg, mxb > 0 ? o : '<text x="4" y="16">过去 ' + nm + '还没有记录到强平</text>');
     const last = S.liq[S.liq.length - 1];
-    setHTML($('lq-leg'), '每根柱子 ' + bkn + '：上 = <span class="up">空单被强平</span>，下 = <span class="dn">多单被强平</span>' + (last ? ' · 最近一笔 ' + hm(last[0]) + ' ' + last[3] + ' ' + (last[1] === 'L' ? '多单' : '空单') + ' ' + usd(last[2], false) + (last[4] > 0 ? ' @ ' + num(last[4], 0) : '') : '') + '<br>' + esc(liqTip()));
+    setHTML('lq-leg', '每根柱子 ' + bkn + '：上 = <span class="up">空单被强平</span>，下 = <span class="dn">多单被强平</span>' + (last ? ' · 最近一笔 ' + hm(last[0]) + ' ' + last[3] + ' ' + (last[1] === 'L' ? '多单' : '空单') + ' ' + usd(last[2], false) + (last[4] > 0 ? ' @ ' + num(last[4], 0) : '') : '') + '<br>' + esc(liqTip()));
     const top = S.liq.filter(x => x[0] > t - sel * 1000 && x[0]<=t).sort((a, b) => b[2] - a[2]).slice(0, 5);
-    setHTML($('lq-top'), top.length ? '<tr><th>' + nm + '最大</th><th>场所</th><th>方向</th><th>金额</th><th>价格</th></tr>' + top.map(x => '<tr><td class="mu">' + (t - x[0] < 18 * H1 ? hm(x[0]) : mdhm(x[0])) + '</td><td>' + x[3] + '</td><td class="' + (x[1] === 'L' ? 'dn' : 'up') + '">' + (x[1] === 'L' ? '多单' : '空单') + '</td><td>' + usd(x[2], false) + '</td><td class="mu">' + (x[4] > 0 ? num(x[4], 0) : '—') + '</td></tr>').join('') : '');
+    setHTML('lq-top',top.length ? tableHead(nm+'最大','场所','方向','金额','价格')+top.map(([at,side,value,venue,price])=>rowHTML(
+      cellHTML(t-at<18*H1?hm(at):mdhm(at),'mu'),cellHTML(venue),
+      side==='L'?cellHTML('多单','dn'):cellHTML('空单','up'),cellHTML(usd(value,false)),cellHTML(price>0?num(price):'—','mu')
+    )).join(''):'');
     // 结论：所选周期里谁被强平得多，带多单占比
     const [l1, s1] = amounts[sel], r1 = lqShare(l1, s1), rs = isFinite(r1) ? '多单占 ' + Math.round(r1 * 100) + '%，' + usd(l1, false) + ' 对 ' + usd(s1, false) : '';
     const small = l1 + s1 < 5e5 * Math.max(1, sel / 3600) ** 0.5;
@@ -2621,11 +2732,11 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     if (CFG.hidden.includes('trader')) return chipH;
     const key = Q.ver + '|' + Math.round(S.px / 5) + '|' + Math.floor(N() / 30000);
     if (key === TV.tr) return chipH; TV.tr = key;
-    setText($('tg-h'), Q.t ? (Q.ok ? '第三方更新' : '快照') + ' · '+ mdhm(Q.t) : '');
-    setHTML($('tg-n'), qNote());
-    if (!anyOk) { verdict('tg', Q.tries ? (Q.ok ? '来源里暂时没有这几位交易员的数据' : '还没读到交易员数据') : '读取中…'); setHTML($('tg-b'), Q.lead || Q.acct ? TRG.map(trGroup).join('') : ''); return chipH; }
+    setText('tg-h', Q.t ? (Q.ok ? '第三方更新' : '快照') + ' · '+ mdhm(Q.t) : '');
+    setHTML('tg-n', qNote());
+    if (!anyOk) { verdict('tg', Q.tries ? (Q.ok ? '来源里暂时没有这几位交易员的数据' : '还没读到交易员数据') : '读取中…'); setHTML('tg-b', Q.lead || Q.acct ? TRG.map(trGroup).join('') : ''); return chipH; }
     verdict('tg', 'BTC：' + B.map(x => x.g.n + ' ' + one(x) + (x.parts.length > 1 ? '（' + x.parts.join(' + ') + '）' : '')).join(' · '), (L && !Sh ? 'up' : Sh && !L ? 'dn' : ''));
-    setHTML($('tg-b'), TRG.map(trGroup).join(''));
+    setHTML('tg-b', TRG.map(trGroup).join(''));
     return chipH;
   }
 
@@ -2724,9 +2835,9 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const key = Q.sigVer + '|' + CFG.sigTab + '|' + Math.round(S.px / 25) + '|' + Math.floor(N() / 60000) + '|' + FL.at + '|' + Q.ok + '|' + Q.tries;
     if (key === TV.sig) return chipH; TV.sig = key;
     const tab = CFG.sigTab, unread = k => items.filter(x => (k === 'all' || x.src === k) && x.t > (CFG.sigRead[x.src] || Infinity)).length;
-    setHTML($('sg-tabs'), SGTAB.map(([k, n]) => { const u = unread(k); return '<button role="tab" aria-selected="' + (tab === k) + '" data-tab="' + k + '" class="' + (tab === k ? 'on' : '') + '">' + n + (u ? '<span class="n">' + u + '</span>' : '') + '</button>'; }).join(''));
+    setHTML('sg-tabs', SGTAB.map(([k, n]) => { const u = unread(k); return '<button role="tab" aria-selected="' + (tab === k) + '" data-tab="' + k + '" class="' + (tab === k ? 'on' : '') + '">' + n + (u ? '<span class="n">' + u + '</span>' : '') + '</button>'; }).join(''));
     const status=['mute','sanma','yanchi'].map(k=>{const t=Q.sigT[k];return SGN[k]+' '+(t?mdhm(t):'—')+((Q.sigErr[k]||t&&N()-t>3*MIN)?' · 延迟':'');});
-    setText($('sg-h'), 'qwer22 · 上次读取');setHTML($('sg-n'), '<div class="mu sg-sources">'+esc(status.join('　'))+'</div>'+(Q.tries&&(!Q.ok||Object.values(Q.sigErr).some(Boolean))?'<div class="qnote">部分来源更新延迟，保留已有记录 <button data-q="retry">重试</button></div>':''));
+    setText('sg-h', 'qwer22 · 上次读取');setHTML('sg-n', '<div class="mu sg-sources">'+esc(status.join('　'))+'</div>'+(Q.tries&&(!Q.ok||Object.values(Q.sigErr).some(Boolean))?'<div class="qnote">部分来源更新延迟，保留已有记录 <button data-q="retry">重试</button></div>':''));
     const list = (tab === 'all' ? items : items.filter(x => x.src === tab)).slice(0, 90), bursts = [];
     for (const x of list) { const b = bursts[bursts.length - 1]; if (b && b.src === x.src && b.t0 - x.t <= 10 * MIN && b.m.length < 12) { b.m.unshift(x); b.t0 = x.t; } else bursts.push({ src: x.src, t0: x.t, t1: x.t, m: [x] }); }
     let html = '', lastDay = '';
@@ -2744,38 +2855,54 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       }
       html += '</div>';
     }
-    setHTML($('sg-l'), html || (Q.tries ? '<div class="sgsys" style="padding:6px 0">' + (Q.ok ? '当前没有可显示的消息' : '还没读到信号') + '</div>' : '<div class="sgsys">读取中…</div>'));
+    setHTML('sg-l', html || (Q.tries ? '<div class="sgsys" style="padding:6px 0">' + (Q.ok ? '当前没有可显示的消息' : '还没读到信号') + '</div>' : '<div class="sgsys">读取中…</div>'));
     return chipH;
   }
-  $('sg-tabs').addEventListener('click', e => {
+  listen('sg-tabs','click', e => {
     const b = e.target.closest('button[data-tab]'); if (!b) return; const k = b.dataset.tab, n = N(); CFG.sigTab = k;
     for (const x of k === 'all' ? ['mute', 'sanma', 'yanchi'] : [k]) CFG.sigRead[x] = n; saveCfg(); TV.sig = ''; render(); $('sg-l').scrollTop = 0;
   });
-  $('sg-l').addEventListener('error', e => { const im = e.target; if (im && im.tagName === 'IMG') { BADIMG.add(im.getAttribute('src')); const a = im.parentNode; a.textContent = '[图片，点开看]'; a.className = 'tag'; } }, true);
+  listen('sg-l','error', e => { const im = e.target; if (im && im.tagName === 'IMG') { BADIMG.add(im.getAttribute('src')); const a = im.parentNode; a.textContent = '[图片，点开看]'; a.className = 'tag'; } }, true);
 
-  // ---------- 图 ----------
-  const chartSpan = () => CFG.span || Math.min(D1, Math.max(H1, 4 * W * 1000));
-  function down(pts, n) { if (pts.length <= n) return pts; const k = Math.ceil(pts.length / n), o = []; for (let i = 0; i < pts.length; i += k)o.push(pts[i]); if (o[o.length - 1] !== pts[pts.length - 1]) o.push(pts[pts.length - 1]); return o; }
-  function yMap(lo, hi, y0, y1) { const r = hi - lo || 1; return v => +(y1 - (v - lo) / r * (y1 - y0)).toFixed(1); }
-  function rng(pts, zero) { let lo = Infinity, hi = -Infinity; for (const p of pts) { if (p[1] < lo) lo = p[1]; if (p[1] > hi) hi = p[1]; } if (zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); } return [lo, hi]; }
-  function poly(pts, X, Y, col, sw, dash) { if (pts.length < 2) return ''; return '<polyline fill="none" stroke="' + col + '" stroke-width="' + sw + '"' + (dash ? ' stroke-dasharray="' + dash + '"' : '') + ' stroke-linejoin="round" points="' + pts.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1])).join(' ') + '"/>'; }
-  function lineSvg(pts, X, y0, y1, col, sw, zero) {
-    if (pts.length < 2) return ''; const [lo, hi] = rng(pts, zero), Y = yMap(lo, hi, y0, y1);
-    return (zero ? '<line x1="0" x2="10000" y1="' + Y(0) + '" y2="' + Y(0) + '" stroke="' + K.rule2 + '" stroke-dasharray="3,3"/>' : '') + poly(pts, X, Y, col, sw);
+  // ---------- 共享图元。坐标由各图按原有精度取整 ----------
+  function svgLine(x1,x2,y1,y2,color,dash) {
+    return '<line x1="'+x1+'" x2="'+x2+'" y1="'+y1+'" y2="'+y2+'" stroke="'+color+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+'/>';
   }
+  function svgBox(x,y,w,h,color,alpha,tip) {
+    return '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+color+'"'+
+      (alpha?' opacity="'+alpha+'"':'')+(tip?'><title>'+tip+'</title></rect>':'/>');
+  }
+  function hoverLayer(w,h) {
+    return svgBox(0,0,w,h,'transparent')+'<g id="cg-hv"></g>';
+  }
+  const chartSpan = () => CFG.span || Math.min(D1, Math.max(H1, 4 * W * 1000));
+  function yMap(lo, hi, y0, y1) { const r = hi - lo || 1; return v => +(y1 - (v - lo) / r * (y1 - y0)).toFixed(1); }
   function charts() {
-    const t = N(), span = chartSpan(), t0 = t - span;
-    const premium = $('prem-s'), pw = premium.clientWidth || 320, ph = premium.clientHeight || 34;
-    {
-      const svg = $('bs-s'), w = svg.clientWidth || 320, h = svg.clientHeight || 34, X = x => (x - t0) / span * w;
-      const o = lineSvg(S.bsH.slice(Math.max(0, idxLE(S.bsH, t0))).filter(p => p[0] >= t0), X, 3, h - 3, K.perp, 1.3, true); setHTML(svg, o || '<text x="4" y="14">数据积累中…</text>');
+    const span=chartSpan(),t0=N()-span,cols=[K.spot,K.vio];
+    const size=id=>{const svg=$(id);return [svg,svg.clientWidth||320,svg.clientHeight||34];};
+    const basis=size('bs-s'),premium=size('prem-s');
+    function draw([svg,w,h],series,zero) {
+      const paths=series.map(([rows,color])=>{
+        // 基差保留所有点。溢价按可见区间采样，起点重复时保留同刻的全部报价。
+        let i=idxLE(rows,t0)+1;
+        while(i>0&&rows[i-1][0]===t0)i--;
+        const n=rows.length-i;
+        if(n<2) return '';
+        const step=zero?1:Math.ceil(n/500),pts=[];
+        for(;i<rows.length;i+=step) pts.push(rows[i]);
+        if(pts.at(-1)!==rows.at(-1)) pts.push(rows.at(-1));
+        let lo=zero?0:Infinity,hi=zero?0:-Infinity;
+        for(const p of pts) { if(p[1]<lo)lo=p[1]; if(p[1]>hi)hi=p[1]; }
+        const y=yMap(lo,hi,3,h-3);
+        const line=zero?svgLine(0,10000,y(0),y(0),K.rule2,'3,3'):'';
+        const points=pts.map(p=>((p[0]-t0)/span*w).toFixed(1)+','+y(p[1]));
+        return line+'<polyline fill="none" stroke="'+color+'" stroke-width="1.3" stroke-linejoin="round" points="'+points.join(' ')+'"/>';
+      });
+      setHTML(svg,paths.join('')||'<text x="4" y="14">数据积累中…</text>');
     }
-    {
-      const svg = premium, w = pw, h = ph, X = x => (x - t0) / span * w;
-      const cols = [K.spot, K.vio], o = CFG.prem.map((k, i) => lineSvg(down(S.rgH[k].filter(p => p[0] >= t0), 500), X, 3, h - 3, cols[i], 1.3)).join('');
-      setHTML($('prem-leg'), CFG.prem.map((k, i) => '<span style="color:' + cols[i] + '">' + (i ? '紫' : '黄') + '=' + REG[k].n + ' ' + esc(k === 'us' ? vn('cb') : REG[k].src) + '</span>').join(' · ') + '（各自缩放）');
-      setHTML(svg, o || '<text x="4" y="14">数据积累中…</text>');
-    }
+    draw(basis,[[S.bsH,K.perp]],true);
+    draw(premium,CFG.prem.map((k,i)=>[S.rgH[k],cols[i]]),false);
+    setHTML('prem-leg', CFG.prem.map((k, i) => '<span style="color:' + cols[i] + '">' + (i ? '紫' : '黄') + '=' + REG[k].n + ' ' + esc(k === 'us' ? vn('cb') : REG[k].src) + '</span>').join(' · ') + '（各自缩放）');
   }
 
   // 这三条独立的价格历史供交易员信号、巨鲸路径和 ETF 背景价格使用。
@@ -2918,15 +3045,19 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     }
     return {rows,per,base,oi,ls,fr,ms,dollar};
   }
+  function badge(el,n,title) {
+    setText(el,n?n+' 条新':''); el.hidden=!n;
+    const tip=n?title:'';
+    if(el.title!==tip) el.title=tip;
+  }
   function tabBadgeWh() {
-    const el = $('tab-wh'); if (!el) return; if (panels.view === 'whale') CFG.smSeen = N();
-    const n = SM.ev.filter(v=>watchEvent(v)&&!v.silent&&watchOn(v.a)).filter(x => x.t > (CFG.smSeen || 0)).length, txt = n ? n + ' 条新' : '';
-    if (el.textContent !== txt) el.textContent = txt; el.hidden = !txt; el.title = txt ? '聪明巨鲸有 ' + n + ' 条新的开仓、平仓或 BTC 仓位变化' : '';
+    if(panels.view==='whale') CFG.smSeen=N();
+    const n=SM.ev.filter(v=>v.t>(CFG.smSeen||0)&&!v.silent&&watchEvent(v)&&watchOn(v.a)).length;
+    badge($('tab-wh'),n,'聪明巨鲸有 '+n+' 条新的开仓、平仓或 BTC 仓位变化');
   }
   function tabBadgeTr() {
-    const el = $('tab-tr'); if (!el) return;
-    const n = sgItems().filter(x => x.t > (CFG.sigRead[x.src] || Infinity)).length, txt = n ? n + ' 条新' : '';
-    if (el.textContent !== txt) el.textContent = txt; el.hidden = !txt; el.title = txt ? '交易员信号有 ' + n + ' 条没看过' : '';
+    const n=sgItems().filter(x=>x.t>(CFG.sigRead[x.src]||Infinity)).length;
+    badge($('tab-tr'),n,'交易员信号有 '+n+' 条没看过');
   }
   // ---------- 聪明巨鲸：Hyperliquid 上钱多、胜率高的地址，长期跟踪 ----------
   // 全部来自 Hyperliquid 公开接口：排行榜（找候选）、userFills（最近 2000 笔成交，算胜率和盈亏比）、
@@ -2934,7 +3065,6 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   const SMK = 'btcflow-smart', SM_PATH = 300;
   // 地址和币种偏好只在本机应用，不改动交易所原始持仓。
   const watchKey='btc-watch-v5', watch={global:[],by:{},only:false}, smRunning=new Set();
-  const addrOK=a=>/^0x[a-f0-9]{40}$/.test(a);
   const coinList=v=>[...new Set(String(v||'').toUpperCase().split(/[,，、;；\s]+/).filter(Boolean).map(c=>c.slice(0,40)))].slice(0,1000);
   try{
     const o=JSON.parse(localStorage.getItem(watchKey)||'{}');
@@ -3189,7 +3319,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const tip=isBlocked(q)?'此地址已被拉黑。':addrOK(q)?'将拉黑 '+whName({a:q})+' · '+q:
       q&&!rows.length?'未匹配。添加时请粘贴 0x 开头的完整地址。':!blocked.size?'暂无拉黑地址。也可以在巨鲸表中点 ⊘ 拉黑。':'';
     $('wb-status').textContent=[blockWarning,msg||tip].filter(Boolean).join(' ');
-    setHTML($('wb-rows'), rows.map(([a,n])=>'<div class="wb-line" data-k="'+a+'"><div>'+(n===sa(a)?'':'<b>'+esc(n)+'</b>')+'<code>'+a+'</code></div><button type="button" data-unblock="'+a+'" aria-label="解除拉黑 '+esc(n)+'">解除</button></div>').join(''));
+    setHTML('wb-rows', rows.map(([a,n])=>'<div class="wb-line" data-k="'+a+'"><div>'+(n===sa(a)?'':'<b>'+esc(n)+'</b>')+'<code>'+a+'</code></div><button type="button" data-unblock="'+a+'" aria-label="解除拉黑 '+esc(n)+'">解除</button></div>').join(''));
   }
   function openBlocks(a=''){
     blockInput.value=normWallet(a);blockListUI();
@@ -3223,11 +3353,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const next=new Set(blocked);next.delete(a);applyBlocks(next);
     blockInput.value='';blockListUI('已解除 '+sa(a)+' 的屏蔽。');blockInput.focus();
   };
-  $('wb-export').onclick=()=>{
-    const url=URL.createObjectURL(new Blob([JSON.stringify(blockData(blocked),null,2)],{type:'application/json'}));
-    const link=document.createElement('a');link.href=url;link.download='BTC-巨鲸黑名单.json';link.click();
-    setTimeout(()=>URL.revokeObjectURL(url),2000);
-  };
+  $('wb-export').onclick=()=>download('BTC-巨鲸黑名单.json',JSON.stringify(blockData(blocked),null,2),'application/json',2000);
   $('wb-import').onclick=()=>$('wb-file').click();
   $('wb-file').onchange=async ev=>{
     const f=ev.target.files[0];ev.target.value='';if(!f)return;
@@ -3270,7 +3396,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     return '<button type="button" class="focus-star" aria-pressed="'+on+'" data-focus-wallet="'+a+'" aria-label="'+esc(name)+'" title="'+esc(name)+'" aria-haspopup="dialog">'+(on?'★':'☆')+'</button>';
   }
   function optionsUI(id,list,chosen,key){
-    setHTML($(id), list.map(k=>{
+    setHTML(id, list.map(k=>{
       const hidden=key==='coins'&&coinOff(focusAddress,k);
       return '<button type="button" data-option="'+key+'" data-val="'+esc(k)+'" aria-pressed="'+chosen.includes(k)+'" '+(hidden?'title="已隐藏，不触发高亮"':'')+'>'+esc(k)+(hidden?' · 隐藏':'')+'</button>';
     }).join(''));
@@ -3350,7 +3476,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const active=inbox.items.filter(x=>whAllowed(x.a,x.c));
     focusBar.hidden=!active.length&&!focusFault;
     $('focus-number').textContent=focusFault?'保存失败':'高亮 · '+active.length;
-    setHTML($('focus-list'), active.map(x=>{
+    setHTML('focus-list', active.map(x=>{
       const name=whName({a:x.a,n:x.n});
       return '<div class="focus-item" data-k="'+esc(x.id)+'"><time title="快照时间">'+esc(mdhm(x.t))+'</time><button type="button" data-focus-wallet="'+x.a+'" title="'+x.a+' · 设置高亮">'+esc(name)+'</button><strong class="'+(x.after>x.before?'up':'dn')+'">'+esc(x.c)+' '+esc(whKind(x.before,x.after))+'</strong><span>'+esc(fq(x.before))+' → '+esc(fq(x.after))+'</span><button class="focus-x" type="button" data-dismiss="'+esc(x.id)+'" aria-label="关闭 '+esc(name)+' 的 '+esc(x.c)+' 高亮" title="关闭此条提醒">×</button></div>';
     }).join(''));
@@ -3490,7 +3616,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   function smPos(j) {
     validAccount(j);
     const ps = ((j && j.assetPositions) || []).map(x => x && x.position).filter(p => p && +p.szi)
-      .map(p => ({ c: p.coin, szi: +p.szi, entry: +p.entryPx, liq: p.liquidationPx == null ? NaN : +p.liquidationPx, ntl: Math.abs(+p.positionValue) || 0, upnl: +p.unrealizedPnl || 0, lev: p.leverage ? +p.leverage.value : NaN }))
+      .map(p => ({ c: p.coin, ...positionFields(p,0) }))
       .sort((a, b) => b.ntl - a.ntl);
     const ms = (j && j.marginSummary) || {};
     return { t:+j.time||N(),acct:+ms.accountValue, ntl: +ms.totalNtlPos || ps.reduce((s, p) => s + p.ntl, 0), btc: ps.find(p => p.c === 'BTC') || null, ps, all: Object.fromEntries(ps.map(q => [q.c, q.szi])), full: ps };
@@ -3513,10 +3639,8 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   const smCount=e=>whAllowed(e.a)&&(e.keep||(smWhy(e)||[1]).length===0);
   const smBtc = e => e.pos ? (e.pos.btc ? e.pos.btc.szi : 0) : NaN;
   function smAt(e, t) {
-    const p=e.st?.path;if(!p?.length)return NaN;
-    if (t < p[0][0]) return NaN; let lo = 0, hi = p.length - 1;
-    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (p[m][0] <= t) lo = m; else hi = m - 1; }
-    return p[lo][1];
+    const path=e.st?.path;
+    return path?.length ? path[idxLE(path,t)]?.[1] ?? NaN : NaN;
   }
   function smSave(now=false) {
     if(SM.loadError)return;
@@ -3544,8 +3668,8 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   function smLoad() {
     try {
       const o=JSON.parse(localStorage.getItem(SMK)||'null');if(o===null)return;if(o.v!==1||!Array.isArray(o.list))throw Error('关注数据不可读');SM.scanBatch=o.scanBatch||0;
-      for (const e of o.list || []) if (e && /^0x[0-9a-f]{40}$/.test(e.a)) {if(e.st&&e.st.schema!==5){e.st=null;e.rt=0;}else if(e.st)smRevive(e.st);smRevivePos(e);SM.list[e.a]=e;}
-      SM.ban = (o.ban || []).filter(a => /^0x[0-9a-f]{40}$/.test(a)); SM.ev = (o.ev || []).filter(x => x && x.t > 0 && typeof x.txt === 'string');
+      for (const e of o.list || []) if (e && addrOK(e.a)) {if(e.st&&e.st.schema!==5){e.st=null;e.rt=0;}else if(e.st)smRevive(e.st);smRevivePos(e);SM.list[e.a]=e;}
+      SM.ban = (o.ban || []).filter(a => addrOK(a)); SM.ev = (o.ev || []).filter(x => x && x.t > 0 && typeof x.txt === 'string');
       SM.scanAt = +o.scanAt || 0; SM.note = typeof o.note === 'string' ? o.note : '';
     } catch (e) { SM.loadError=true;SM.note='原跟踪名单无法读取，未覆盖原数据。'; }
   }
@@ -3622,7 +3746,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     if (due.length) smRefresh(due[0]);
   }
   function smAdd(a, n) {
-    a = String(a).toLowerCase(); if (!/^0x[0-9a-f]{40}$/.test(a)) return false;
+    a = String(a).toLowerCase(); if (!addrOK(a)) return false;
     if(guardWallet(a))return false;
     const e = SM.list[a] || (SM.list[a] = { a, n: '', src: 'manual', added: N(), st: null, pf: null });
     if(n){e.n=n.slice(0,32);editWatch(a).name=e.n;}editWatch(a).off=false;saveWatch(false); e.keep = true; SM.ban = SM.ban.filter(x => x !== a); SM.ver++; smSave(true);
@@ -3633,7 +3757,37 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   function importVerifiedScan(){
     const time=1797685816796;
     if(SM.loadError||SM.scanBatch>=time||blockWarning)return;
-    const rows=[{"a":"0x2e3d94f0562703b25c83308a05046ddaf9a8dd14","n":"","src":"board","st":{"t":1797685566818,"nf":2000,"t0":1776390895045,"t1":1797442970667,"perDay":8.208216762218887,"maker":0.939,"hold":11031218,"schema":5,"n":12,"wins":12,"wr":1,"pf":"Infinity","pnl":124150.3195020001,"maxL":0,"btc":{"n":0,"wins":0,"wr":null,"pf":null,"pnl":0,"maxL":0},"path":[],"legs":{},"closed":[{"c":"PNUT","side":-1,"t0":1797442966474,"t1":1797442970667,"part":false,"inPx":0.01315,"outPx":0.01209,"q":377.9,"pnl":0},{"c":"ZETA","side":-1,"t0":null,"t1":1796781161997,"part":true,"inPx":0.074030033,"outPx":0.06837196,"q":9046.1,"pnl":51},{"c":"ZETA","side":-1,"t0":1796780954226,"t1":1796780958840,"part":false,"inPx":0.07254,"outPx":0.06663,"q":245.5,"pnl":1},{"c":"ZETA","side":-1,"t0":1796780787943,"t1":1796780808852,"part":false,"inPx":0.07045,"outPx":0.065777782,"q":99576.8,"pnl":464},{"c":"ZETA","side":-1,"t0":1796777833780,"t1":1796777852223,"part":false,"inPx":0.068693561,"outPx":0.060866748,"q":4060.7,"pnl":47},{"c":"ZETA","side":-1,"t0":null,"t1":1796777833036,"part":true,"inPx":0.065348373,"outPx":0.061864281,"q":3074.4,"pnl":11},{"c":"ZETA","side":-1,"t0":1796777813368,"t1":1796777823119,"part":false,"inPx":0.06381,"outPx":0.059463451,"q":4074.8,"pnl":18},{"c":"ZETA","side":1,"t0":1796764213309,"t1":1796764576508,"part":false,"inPx":0.04443,"outPx":0.05604,"q":664.6,"pnl":8},{"c":"ZETA","side":-1,"t0":1796756643109,"t1":1796756660960,"part":false,"inPx":0.07455011,"outPx":0.067187551,"q":114733.5,"pnl":844},{"c":"PURR","side":1,"t0":1796424465077,"t1":1796424487253,"part":false,"inPx":0.050768791,"outPx":0.05292,"q":214990,"pnl":461},{"c":"HMSTR","side":-1,"t0":1787375624383,"t1":1787375641075,"part":false,"inPx":0.000255,"outPx":0.00023802149,"q":13385820,"pnl":227},{"c":"PURR","side":-1,"t0":1787167300900,"t1":1787167315063,"part":false,"inPx":0.11993,"outPx":0.1121698,"q":882,"pnl":7}]},"acct":1000000.402008,"rt":1797685566818,"pf":{"m30":1906.287111,"all":84717784.572008,"t":1797685566818}},{"a":"0xe867fbdad3291530e41530301ecb77693850c78e","n":"","src":"board","st":{"t":1797685705219,"nf":1334,"t0":1790814065479,"t1":1797639840613,"perDay":16.885642690730926,"maker":0.8710644677661169,"hold":34574415.416666664,"schema":5,"n":36,"wins":21,"wr":0.5833333333333334,"pf":2.959501986285396,"pnl":276907.1388769993,"maxL":94271.6010530002,"btc":{"n":16,"wins":12,"wr":0.75,"pf":3.65773312310917,"pnl":261648.49855999945,"maxL":94271.6010530002},"path":[[1794677530382,0,65639],[1794677530383,10,65621],[1794679540427,5,65794],[1794680165426,0,65874],[1794707231796,10,62339.9],[1794710333458,0,64796],[1795396548991,2.75774,60941],[1795396815492,5,60941],[1795397572410,10,61194.1],[1795398464537,20,60893],[1795398547846,30,60856.2],[1795398879770,30,60818],[1795400859394,40,60681],[1795403480057,25,60961],[1795439273478,36,61254],[1795443924732,0,63773],[1795445645473,1.55898,62682.1],[1795445733637,0,62946.5],[1795452048656,15,62250],[1795453571131,25,61867.3],[1795454447931,35,61872.2],[1795454558763,42,61787.6],[1795458484763,50,61599],[1795458570506,55,61565],[1795458642092,75,61502.6],[1795485850896,0,60565.4],[1795625624835,5,58315],[1795629496829,0,59587.6],[1796070236912,5,58061],[1796070376676,0,58027.5],[1796425679653,0,43656.8],[1796425741794,30,41865.6],[1796425842229,0,43569.7],[1796426330359,10,44623],[1796427447395,0,45203.4],[1796438621474,5,43616],[1796438750628,0,43618],[1796475680295,10,41504],[1796475758139,12.60135,41318],[1796475909902,10,41567.7],[1796476086127,18,41254],[1796477623579,20,41622],[1796478046500,25,41939.5],[1796479850578,0,43333],[1796508556866,2,43789],[1796509411984,5,43634],[1796513488812,10,42684],[1796513568471,16,42649],[1796514399129,10,42999],[1796524145007,0,43610.6],[1797389776234,5,44831],[1797402080890,10,44555],[1797419739648,25,43779],[1797419860554,30,43741],[1797422065505,15,43965],[1797422162268,10,43989.7],[1797423679949,0,43973],[1797432631174,10,43351],[1797432769086,20,43353],[1797433750210,30,43195],[1797433832093,50,43120.9],[1797433925223,30,43253],[1797434699501,50,43039.6],[1797434905304,35.63573,43156],[1797438488325,50,42662],[1797438677320,55,42648],[1797440494102,40,43019],[1797440593155,36,43016],[1797443824491,50,42666],[1797446487208,36,42939.2],[1797451235072,0,43812.9],[1797475992785,10,44732],[1797496218443,25,45119],[1797497457263,36,45134],[1797514799859,39.68505,45473],[1797514869184,40,45473],[1797517682009,50,45250],[1797550528323,65,44849],[1797550699976,80,44688],[1797550768042,95,44563],[1797552155189,75,44973],[1797560973217,80,44669],[1797561631435,100,44512],[1797561739871,125,44361],[1797561830747,135,44338.5],[1797565618533,100,44713],[1797601519058,105,43961],[1797601628139,115,44052],[1797601690006,120,44031],[1797601750575,135,43975],[1797601820017,150,43888],[1797601911114,150.0012,43891],[1797604854802,120,44492.3],[1797604978368,115,44470],[1797605039179,100,44887],[1797605236519,0,45398.5],[1797605396374,15,45100],[1797605489691,35,44926],[1797605560312,49,44804],[1797605625971,50,44778],[1797605721672,75,44742],[1797605794523,100,44704],[1797606014202,75,44850],[1797639807061,95,45721]],"legs":{"BTC":{"t0":1797605396374,"side":1,"inPx":44997.06,"outPx":44850,"pnl":-946,"ev":[[1797605396374,15,45125.401,15],[1797605489691,20,44991,35],[1797605560312,14,44869.482,49],[1797605625971,1,44778,50],[1797605721672,25,44730.945,75],[1797605794523,25,44681.874,100],[1797606014202,-25,44850,75],[1797639807061,20,45733.75,95]]}},"closed":[{"c":"xyz:ORCL","side":1,"t0":1797552759737,"t1":1797619216684,"part":false,"inPx":117.86636,"outPx":119.77817,"q":2500,"pnl":4764},{"c":"BTC","side":1,"t0":1797475992785,"t1":1797605236519,"part":false,"inPx":44556.409,"outPx":45035.78,"q":150.0012,"pnl":95492},{"c":"BTC","side":1,"t0":1797432631174,"t1":1797451235072,"part":false,"inPx":43015.916,"outPx":43344.704,"q":55,"pnl":32531},{"c":"BTC","side":1,"t0":1797389776234,"t1":1797423679949,"part":false,"inPx":44086.747,"outPx":43971.769,"q":30,"pnl":-3970},{"c":"ETH","side":1,"t0":1797289683753,"t1":1797292206226,"part":false,"inPx":1375.1267,"outPx":1386,"q":250,"pnl":2636},{"c":"xyz:GOOGL","side":1,"t0":1797269758975,"t1":1797271933799,"part":false,"inPx":268.95,"outPx":269.29559,"q":500,"pnl":164},{"c":"xyz:GOOGL","side":1,"t0":1797086604707,"t1":1797259161562,"part":false,"inPx":270.50586,"outPx":274.12272,"q":1000,"pnl":3598},{"c":"XMR","side":-1,"t0":1797091445801,"t1":1797213907683,"part":false,"inPx":343.23165,"outPx":348.41311,"q":750,"pnl":-3946},{"c":"LIT","side":1,"t0":1797107055774,"t1":1797208166473,"part":false,"inPx":1.9595,"outPx":2.1197182,"q":55,"pnl":9},{"c":"ZEC","side":1,"t0":1796508469989,"t1":1796836541806,"part":false,"inPx":808.41974,"outPx":788.71119,"q":950,"pnl":-29877},{"c":"BTC","side":1,"t0":1796508556866,"t1":1796524145007,"part":false,"inPx":42998.892,"outPx":43381.251,"q":16,"pnl":5945},{"c":"BTC","side":1,"t0":1796475680295,"t1":1796479850843,"part":false,"inPx":41506.156,"outPx":43166.621,"q":25,"pnl":45542}]},"acct":597899.113541,"rt":1797685705219,"pf":{"m30":443805.305778,"all":49967069.654024,"t":1797685705219}}];
+    const position=([c,side,t0,t1,part,inPx,outPx,q,pnl])=>({c,side,t0,t1,part,inPx,outPx,q,pnl});
+    const rows=[
+      {"a":"0x2e3d94f0562703b25c83308a05046ddaf9a8dd14","n":"","src":"board","st":{"t":1797685566818,"nf":2000,"t0":1776390895045,"t1":1797442970667,"perDay":8.208216762218887,"maker":0.939,"hold":11031218,"schema":5,"n":12,"wins":12,"wr":1,"pf":"Infinity","pnl":124150.3195020001,"maxL":0,"btc":{"n":0,"wins":0,"wr":null,"pf":null,"pnl":0,"maxL":0},"path":[],"legs":{},"closed":[
+        ["PNUT",-1,1797442966474,1797442970667,false,0.01315,0.01209,377.9,0],
+        ["ZETA",-1,null,1796781161997,true,0.074030033,0.06837196,9046.1,51],
+        ["ZETA",-1,1796780954226,1796780958840,false,0.07254,0.06663,245.5,1],
+        ["ZETA",-1,1796780787943,1796780808852,false,0.07045,0.065777782,99576.8,464],
+        ["ZETA",-1,1796777833780,1796777852223,false,0.068693561,0.060866748,4060.7,47],
+        ["ZETA",-1,null,1796777833036,true,0.065348373,0.061864281,3074.4,11],
+        ["ZETA",-1,1796777813368,1796777823119,false,0.06381,0.059463451,4074.8,18],
+        ["ZETA",1,1796764213309,1796764576508,false,0.04443,0.05604,664.6,8],
+        ["ZETA",-1,1796756643109,1796756660960,false,0.07455011,0.067187551,114733.5,844],
+        ["PURR",1,1796424465077,1796424487253,false,0.050768791,0.05292,214990,461],
+        ["HMSTR",-1,1787375624383,1787375641075,false,0.000255,0.00023802149,13385820,227],
+        ["PURR",-1,1787167300900,1787167315063,false,0.11993,0.1121698,882,7]
+      ].map(position)},"acct":1000000.402008,"rt":1797685566818,"pf":{"m30":1906.287111,"all":84717784.572008,"t":1797685566818}},
+      {"a":"0xe867fbdad3291530e41530301ecb77693850c78e","n":"","src":"board","st":{"t":1797685705219,"nf":1334,"t0":1790814065479,"t1":1797639840613,"perDay":16.885642690730926,"maker":0.8710644677661169,"hold":34574415.416666664,"schema":5,"n":36,"wins":21,"wr":0.5833333333333334,"pf":2.959501986285396,"pnl":276907.1388769993,"maxL":94271.6010530002,"btc":{"n":16,"wins":12,"wr":0.75,"pf":3.65773312310917,"pnl":261648.49855999945,"maxL":94271.6010530002},"path":[[1794677530382,0,65639],[1794677530383,10,65621],[1794679540427,5,65794],[1794680165426,0,65874],[1794707231796,10,62339.9],[1794710333458,0,64796],[1795396548991,2.75774,60941],[1795396815492,5,60941],[1795397572410,10,61194.1],[1795398464537,20,60893],[1795398547846,30,60856.2],[1795398879770,30,60818],[1795400859394,40,60681],[1795403480057,25,60961],[1795439273478,36,61254],[1795443924732,0,63773],[1795445645473,1.55898,62682.1],[1795445733637,0,62946.5],[1795452048656,15,62250],[1795453571131,25,61867.3],[1795454447931,35,61872.2],[1795454558763,42,61787.6],[1795458484763,50,61599],[1795458570506,55,61565],[1795458642092,75,61502.6],[1795485850896,0,60565.4],[1795625624835,5,58315],[1795629496829,0,59587.6],[1796070236912,5,58061],[1796070376676,0,58027.5],[1796425679653,0,43656.8],[1796425741794,30,41865.6],[1796425842229,0,43569.7],[1796426330359,10,44623],[1796427447395,0,45203.4],[1796438621474,5,43616],[1796438750628,0,43618],[1796475680295,10,41504],[1796475758139,12.60135,41318],[1796475909902,10,41567.7],[1796476086127,18,41254],[1796477623579,20,41622],[1796478046500,25,41939.5],[1796479850578,0,43333],[1796508556866,2,43789],[1796509411984,5,43634],[1796513488812,10,42684],[1796513568471,16,42649],[1796514399129,10,42999],[1796524145007,0,43610.6],[1797389776234,5,44831],[1797402080890,10,44555],[1797419739648,25,43779],[1797419860554,30,43741],[1797422065505,15,43965],[1797422162268,10,43989.7],[1797423679949,0,43973],[1797432631174,10,43351],[1797432769086,20,43353],[1797433750210,30,43195],[1797433832093,50,43120.9],[1797433925223,30,43253],[1797434699501,50,43039.6],[1797434905304,35.63573,43156],[1797438488325,50,42662],[1797438677320,55,42648],[1797440494102,40,43019],[1797440593155,36,43016],[1797443824491,50,42666],[1797446487208,36,42939.2],[1797451235072,0,43812.9],[1797475992785,10,44732],[1797496218443,25,45119],[1797497457263,36,45134],[1797514799859,39.68505,45473],[1797514869184,40,45473],[1797517682009,50,45250],[1797550528323,65,44849],[1797550699976,80,44688],[1797550768042,95,44563],[1797552155189,75,44973],[1797560973217,80,44669],[1797561631435,100,44512],[1797561739871,125,44361],[1797561830747,135,44338.5],[1797565618533,100,44713],[1797601519058,105,43961],[1797601628139,115,44052],[1797601690006,120,44031],[1797601750575,135,43975],[1797601820017,150,43888],[1797601911114,150.0012,43891],[1797604854802,120,44492.3],[1797604978368,115,44470],[1797605039179,100,44887],[1797605236519,0,45398.5],[1797605396374,15,45100],[1797605489691,35,44926],[1797605560312,49,44804],[1797605625971,50,44778],[1797605721672,75,44742],[1797605794523,100,44704],[1797606014202,75,44850],[1797639807061,95,45721]],"legs":{"BTC":{"t0":1797605396374,"side":1,"inPx":44997.06,"outPx":44850,"pnl":-946,"ev":[[1797605396374,15,45125.401,15],[1797605489691,20,44991,35],[1797605560312,14,44869.482,49],[1797605625971,1,44778,50],[1797605721672,25,44730.945,75],[1797605794523,25,44681.874,100],[1797606014202,-25,44850,75],[1797639807061,20,45733.75,95]]}},"closed":[
+        ["xyz:ORCL",1,1797552759737,1797619216684,false,117.86636,119.77817,2500,4764],
+        ["BTC",1,1797475992785,1797605236519,false,44556.409,45035.78,150.0012,95492],
+        ["BTC",1,1797432631174,1797451235072,false,43015.916,43344.704,55,32531],
+        ["BTC",1,1797389776234,1797423679949,false,44086.747,43971.769,30,-3970],
+        ["ETH",1,1797289683753,1797292206226,false,1375.1267,1386,250,2636],
+        ["xyz:GOOGL",1,1797269758975,1797271933799,false,268.95,269.29559,500,164],
+        ["xyz:GOOGL",1,1797086604707,1797259161562,false,270.50586,274.12272,1000,3598],
+        ["XMR",-1,1797091445801,1797213907683,false,343.23165,348.41311,750,-3946],
+        ["LIT",1,1797107055774,1797208166473,false,1.9595,2.1197182,55,9],
+        ["ZEC",1,1796508469989,1796836541806,false,808.41974,788.71119,950,-29877],
+        ["BTC",1,1796508556866,1796524145007,false,42998.892,43381.251,16,5945],
+        ["BTC",1,1796475680295,1796479850843,false,41506.156,43166.621,25,45542]
+      ].map(position)},"acct":597899.113541,"rt":1797685705219,"pf":{"m30":443805.305778,"all":49967069.654024,"t":1797685705219}}
+    ];
     let total=0,added=0,kept=0,skipped=0;
     for(const e of rows){
       if(!addrOK(e.a)||isBlocked(e.a)||SM.ban.includes(e.a)){skipped++;continue;}
@@ -3782,6 +3936,16 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   function priceLabels(pw, YP, hi, lo) {
     return '<text x="' + (pw + 4) + '" y="' + (YP(hi) + 3) + '">' + num(hi, 0) + '</text><text x="' + (pw + 4) + '" y="' + (YP(lo) + 3) + '">' + num(lo, 0) + '</text>';
   }
+  function priceOverlay(values,x,pw,top,bot,margin,stroke,alpha) {
+    const ok=values.filter(isFinite);
+    if(ok.length<2) return '';
+    const lo=Math.min(...ok),hi=Math.max(...ok),pad=(hi-lo)*margin||1;
+    const y=v=>+(bot-(v-lo+pad)/(hi-lo+2*pad)*(bot-top)).toFixed(1);
+    const points=[];
+    values.forEach((v,i)=>{ const at=x(i); if(at!=null&&isFinite(v)) points.push(at+','+y(v)); });
+    return '<polyline fill="none" stroke="'+K.mute+'" stroke-width="'+stroke+'" opacity="'+alpha+'" points="'+
+      points.join(' ')+'"/>'+priceLabels(pw,y,hi,lo);
+  }
   function smChart(E) {
     const svg = $('sm-c'), Wd = svg.clientWidth || 360, G = 54, pw = Math.max(140, Wd - G), H = 124, top = 6, bot = 104;
     if(!E.length || E.some(e=>!e.st?.path?.length)){setHTML(svg, '');svg.style.height='0px';return;}
@@ -3791,13 +3955,12 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     let d = 'M'+X(xs[0])+' ' + Y(net[0]); for (let i = 1; i < xs.length; i++) d += 'H' + X(xs[i]) + 'V' + Y(net[i]);
     let o = '<defs><clipPath id="smU"><rect x="0" y="0" width="' + pw + '" height="' + mid + '"/></clipPath><clipPath id="smD"><rect x="0" y="' + mid + '" width="' + pw + '" height="' + (H - mid) + '"/></clipPath></defs>';
     o += '<path d="' + d + 'V' + mid + 'H'+X(xs[0])+'Z" fill="' + K.up + '" opacity=".22" clip-path="url(#smU)"/><path d="' + d + 'V' + mid + 'H'+X(xs[0])+'Z" fill="' + K.dn + '" opacity=".22" clip-path="url(#smD)"/>';
-    o += '<line x1="0" x2="' + pw + '" y1="' + mid + '" y2="' + mid + '" stroke="' + K.rule2 + '"/>';
+    o+=svgLine(0,pw,mid,mid,K.rule2);
     const rows = (FL.p15 || []).filter(r => r.t >= t0 && r.c > 0);
-    if (rows.length > 10) {
-      let lo = Infinity, hi = -Infinity; for (const r of rows) { lo = Math.min(lo, r.c); hi = Math.max(hi, r.c); }
-      const pad = (hi - lo) * 0.08 || 1, YP = v => +(bot - (v - lo + pad) / (hi - lo + 2 * pad) * (bot - top)).toFixed(1), step = Math.max(1, Math.floor(rows.length / 400));
-      o += '<polyline fill="none" stroke="' + K.mute + '" stroke-width="1" opacity=".7" points="' + rows.filter((r, i) => i % step === 0 || i === rows.length - 1).map(r => X(Math.min(t1,r.t + M15)) + ',' + YP(r.c)).join(' ') + '"/>';
-      o += priceLabels(pw, YP, hi, lo);
+    if(rows.length>10) {
+      const step=Math.max(1,Math.floor(rows.length/400));
+      o+=priceOverlay(rows.map(r=>r.c),i=>i%step===0||i===rows.length-1?X(Math.min(t1,rows[i].t+M15)):null,
+        pw,top,bot,.08,1,'.7');
     }
     o += '<path d="' + d + '" fill="none" stroke="' + (net[net.length - 1] >= 0 ? K.up : K.dn) + '" stroke-width="1.6"/>';
     const nw = net[net.length - 1]; o += '<text x="' + (pw + 4) + '" y="' + (Math.min(bot - 2, Math.max(top + 18, Y(nw) + 3))) + '" style="fill:' + (nw >= 0 ? K.up : K.dn) + ';font-weight:600">' + (nw >= 0 ? '+' : '−') + num(Math.abs(nw), 0) + '</text>';
@@ -3811,31 +3974,38 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const t = N(), px = S.px, E = activeSmart(), C = E.filter(smCount), P = C.filter(e=>whFresh(e.pos)&&!e.failed);
     let L = 0, Sh = 0, nl = 0, ns = 0, nf = 0, le = 0, se = 0;
     for (const e of P) { const b = e.pos.btc; if (!b) { nf++; continue; } if (b.szi > 0) { nl++; L += b.szi; le += b.entry * b.szi; } else { ns++; Sh -= b.szi; se -= b.entry * b.szi; } }
-    const net = L - Sh, chipH = P.length ? chip('聪明钱', (Math.abs(net) < 1 ? '多空相当' : (net > 0 ? '净多 ' : '净空 ') + num(Math.abs(net), 0) + ' BTC'), Math.abs(net) < 1 ? 'mu' : net > 0 ? 'up' : 'dn', '聪明巨鲸（' + P.length + ' 个地址）的 BTC 仓位合计：' + nl + ' 个多、' + ns + ' 个空、' + nf + ' 个空仓') : '';
+    const net = L - Sh, chipH = P.length ? chip('聪明钱', (netBTC(net)), netColor(net), '聪明巨鲸（' + P.length + ' 个地址）的 BTC 仓位合计：' + nl + ' 个多、' + ns + ' 个空、' + nf + ' 个空仓') : '';
     if (!inView('smart')) return chipH;
     const key = SM.ver + '|' + Math.round(px / 20) + '|' + Math.floor(t / 30000) + '|' + CFG.smSort + '|' + CFG.smWr + '|' + CFG.smAcct + '|' + SM.open + '|' + (FL.p15 ? FL.p15.length : 0) + '|' + ($('sm-c').clientWidth || 0);
     if (key === TV.sm) return chipH; TV.sm = key;
-    syncWatch();setText($('sm-h'), '提醒 '+E.filter(e=>watchOn(e.a)).length+'/'+E.length+' · BTC 计入 '+P.length);
+    syncWatch();setText('sm-h', '提醒 '+E.filter(e=>watchOn(e.a)).length+'/'+E.length+' · BTC 计入 '+P.length);
     trailUI();
     if (!E.length) {
       verdict('sm', SM.busy ? '正在找聪明钱…' : Object.keys(SM.list).some(isBlocked)?'跟踪的地址均已拉黑':'还没有跟踪的聪明钱地址');
-      setText($('sm-s'), SM.prog || SM.note || '点「发现聪明钱」按累计盈利顺序继续筛选。达标自动加入，暂停或重开后保留进度，失败留待重试。');
-      setHTML($('sm-c'), ''); $('sm-c').style.height = '0px'; setHTML($('sm-t'), ''); setHTML($('sm-e'), ''); return chipH;
+      setText('sm-s', SM.prog || SM.note || '点「发现聪明钱」按累计盈利顺序继续筛选。达标自动加入，暂停或重开后保留进度，失败留待重试。');
+      setHTML('sm-c', ''); $('sm-c').style.height = '0px'; setHTML('sm-t', ''); setHTML('sm-e', ''); return chipH;
     }
     // 结论：聪明钱现在的 BTC 方向、平均成本、近 24 小时变化
     if (P.length) {
-      verdict('sm', '聪明钱 BTC：' + nl + ' 个多、' + ns + ' 个空、' + nf + ' 个空仓，' + (Math.abs(net) < 1 ? '多空相当' : (net > 0 ? '净多 ' : '净空 ') + num(Math.abs(net), 0) + ' BTC（' + usd(Math.abs(net) * px, false) + '）'), (Math.abs(net) < 1 ? 'mu' : net > 0 ? 'up' : 'dn'));
+      verdict('sm', '聪明钱 BTC：' + nl + ' 个多、' + ns + ' 个空、' + nf + ' 个空仓，' + (netBTC(net,px)), (netColor(net)));
     } else { verdict('sm', C.length?'尚无最新仓位，等待刷新':'当前没有可计入的 BTC 地址'); }
-    const comparable=P.filter(e=>Number.isFinite(smAt(e,t-D1))),ch24=comparable.reduce((s,e)=>s+smBtc(e)-smAt(e,t-D1),0);
-    const cost = [L > 0 ? '多头平均开仓 ' + num(le / L, 0) + (px > 0 ? '（现价' + pct((px / (le / L) - 1) * 100, 1) + '）' : '') : '', Sh > 0 ? '空头平均开仓 ' + num(se / Sh, 0) + (px > 0 ? '（现价' + pct((px / (se / Sh) - 1) * 100, 1) + '）' : '') : ''].filter(Boolean);
-    setText($('sm-s'), SM.prog||[SM.full===4?'空间不足，只保存地址，统计将重新获取':'',SM.note?SM.note+'（'+mdhm(SM.scanAt)+'）':'',SM.full===3?'本机存储空间已满，名单和统计这次没能保存，可以删掉一些不看的地址':'',P.length?(comparable.length?'24 小时可比 '+comparable.length+'/'+P.length+' 个地址 · 净仓变化 '+(ch24>0?'+':'')+num(ch24,2)+' BTC':'24 小时可比历史不足'):'',...cost].filter(Boolean).join(' · '));
+    let ch24=0;
+    const comparable=P.filter(e=>{
+      const prev=smAt(e,t-D1);
+      if(!Number.isFinite(prev)) return false;
+      ch24+=smBtc(e)-prev;
+      return true;
+    });
+    const entry=(label,size,value)=>size>0?label+'头平均开仓 '+num(value/size)+(px>0?'（现价'+pct((px/(value/size)-1)*100,1)+'）':''):'';
+    const cost=[entry('多',L,le),entry('空',Sh,se)].filter(Boolean);
+    setText('sm-s', SM.prog||[SM.full===4?'空间不足，只保存地址，统计将重新获取':'',SM.note?SM.note+'（'+mdhm(SM.scanAt)+'）':'',SM.full===3?'本机存储空间已满，名单和统计这次没能保存，可以删掉一些不看的地址':'',P.length?(comparable.length?'24 小时可比 '+comparable.length+'/'+P.length+' 个地址 · 净仓变化 '+(ch24>0?'+':'')+num(ch24,2)+' BTC':'24 小时可比历史不足'):'',...cost].filter(Boolean).join(' · '));
     smChart(P);
     // 表格
     const srt = { ntl: e => coinOff(e.a)?-1:Math.abs(smBtc(e) || 0), wr: e => e.st ? e.st.wr : -1, pf: e => e.st ? Math.min(99, e.st.pf) : -1, m30: e => e.pf ? e.pf.m30 : -Infinity, all: e => e.pf ? e.pf.all : -Infinity }[CFG.smSort] || (e => Math.abs(smBtc(e) || 0));
     const val = e => { const v = srt(e); return isFinite(v) ? v : -Infinity; };
     const rows = E.slice().sort((x, y) => (smCount(y) - smCount(x)) || (val(y) - val(x)));
     const td = (c, v, tip) => '<td class="' + c + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + v + '</td>';
-    let h = '<tr><th>地址</th><th>胜率</th><th>盈亏比</th><th>30日</th><th>BTC</th><th>开仓时间</th><th>开仓价</th><th>浮盈亏</th><th>强平</th><th></th></tr>';
+    let h = tableHead('地址','胜率','盈亏比','30日','BTC','开仓时间','开仓价','浮盈亏','强平','');
     for (const e of rows) {
       const s = e.st, why = smWhy(e), inC=P.includes(e), b=!coinOff(e.a)&&e.pos&&e.pos.btc, open = SM.open === e.a, busy = SM.ref.has(e.a);
       const tag = (e.keep ? '<span class="tag" title="手动地址不受胜率门槛限制">手动</span>' : '') + (why && why.length ? '<span class="tag warn" title="' + esc('不达标：' + why.join('；') + (e.keep ? '（手动地址不受门槛限制）' : '（不计入汇总）')) + '">不达标</span>' : '');
@@ -3849,9 +4019,9 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
         '<td><button class="x" data-rm="' + e.a + '" title="不再跟踪（之后「发现」也不会再加回来）">×</button></td></tr>';
       if (open) h += '<tr class="smd"><td colspan="10">' + smDetail(e) + '</td></tr>';
     }
-    setHTML($('sm-t'), h);
-    if(!rows.length)setHTML($('sm-t'), '<tr><td class="mu">当前还没有地址</td></tr>');syncWatch();
-    setHTML($('sm-e'), (SM.ev.length ? SM.ev.filter(watchEvent).slice(0, panels.view === 'whale' ? 14 : 6).map(v => { const e = SM.list[v.a]; return '<div class="ev"><span class="mu">' + (t - v.t < 20 * H1 ? hm(v.t) : mdhm(v.t)) + '</span> ' + esc(e ? smName(e) : sa(v.a)) + cpBtn(v.a) + ' <span class="' + (v.buy ? 'up' : 'dn') + '">' + esc(v.txt) + '</span></div>'; }).join('') : ''));
+    setHTML('sm-t', h);
+    if(!rows.length)setHTML('sm-t', '<tr><td class="mu">当前还没有地址</td></tr>');syncWatch();
+    setHTML('sm-e', (SM.ev.length ? SM.ev.filter(watchEvent).slice(0, panels.view === 'whale' ? 14 : 6).map(v => { const e = SM.list[v.a]; return '<div class="ev"><span class="mu">' + (t - v.t < 20 * H1 ? hm(v.t) : mdhm(v.t)) + '</span> ' + esc(e ? smName(e) : sa(v.a)) + cpBtn(v.a) + ' <span class="' + (v.buy ? 'up' : 'dn') + '">' + esc(v.txt) + '</span></div>'; }).join('') : ''));
     return chipH;
   }
   function smDetail(e) {
@@ -3865,10 +4035,10 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
         const o = smOpenT(e, q), g = o && o.g, ev = g ? g.ev.slice(-4).reverse() : [];
         return '<tr><td class="' + (q.szi > 0 ? 'up' : 'dn') + '">' + '<button class="we-inline" title="只为此地址隐藏 '+esc(q.c)+'" data-address="'+e.a+'" data-hide-coin="'+esc(q.c)+'">隐藏</button> '+esc(q.c) + ' ' + (q.szi > 0 ? '多' : '空') + '</td><td>' + fq(Math.abs(q.szi)) + '</td><td>' + usd(q.ntl, false) + '</td><td title="' + esc(o && o.live ? '页面每 20～60 秒查一次仓位，在这之间发现的开仓；6 小时内会用成交记录换成准确时间' : o && o.before ? '最近 ' + num(s.nf) + ' 笔成交里没有这次开仓，开在更早以前' : '') + '">' + smOT(o) + '</td><td>' + fp(q.entry) + '</td><td class="' + cls(q.upnl) + '">' + usd(q.upnl) + '</td><td>' + (isFinite(q.lev) ? q.lev + '×' : '—') + '</td><td>' + (q.liq > 0 ? fp(q.liq) : '—') + '</td><td class="l mu">' + (ev.length ? ev.map(x => esc(smEvTxt(x))).join('<br>') : o && o.live ? '约 ' + mdhm(o.t) + ' 开仓 @ ' + fp(e.live[q.c].px) : '') + '</td></tr>';
       }).join('');
-      out.push('<b>当前持仓</b> · 可见 '+shown.length+' / '+p.ps.length+' 个'+(shown.length>SM_ROWS?'，'+(lim<shown.length?'按名义价值列前 '+lim+' 个 <button class="we-inline" data-showall="'+e.a+'">显示全部 '+shown.length+' 个</button>':'<button class="we-inline" data-showall="'+e.a+'">只看前 '+SM_ROWS+' 个</button>'):'')+'<table class="smp"><tr><th>币</th><th>数量</th><th>名义</th><th>开仓时间</th><th>开仓均价</th><th>浮盈亏</th><th>杠杆</th><th>强平价</th><th>最近进出（时间 动作 数量 @ 价格）</th></tr>' + rows + '</table>');
+      out.push('<b>当前持仓</b> · 可见 '+shown.length+' / '+p.ps.length+' 个'+(shown.length>SM_ROWS?'，'+(lim<shown.length?'按名义价值列前 '+lim+' 个 <button class="we-inline" data-showall="'+e.a+'">显示全部 '+shown.length+' 个</button>':'<button class="we-inline" data-showall="'+e.a+'">只看前 '+SM_ROWS+' 个</button>'):'')+'<table class="smp">' + tableHead('币','数量','名义','开仓时间','开仓均价','浮盈亏','杠杆','强平价','最近进出（时间 动作 数量 @ 价格）') + rows + '</table>');
     }
     const cl = s && Array.isArray(s.closed) ? s.closed.filter(q=>!coinOff(e.a,q.c)).slice(0, 8) : [];
-    if (cl.length) out.push('<b>最近平掉的仓位</b><table class="smp"><tr><th>币</th><th>数量</th><th>开仓</th><th>进场均价</th><th>平仓</th><th>出场均价</th><th>盈亏（含手续费）</th></tr>' + cl.map(x => '<tr><td class="' + (x.side > 0 ? 'up' : 'dn') + '">' + esc(x.c) + ' ' + (x.side > 0 ? '多' : '空') + '</td><td>' + fq(x.q) + '</td><td>' + (x.t0 ? mdhm(x.t0) : '早于 ' + mdhm(s.t0)) + '</td><td>' + fp(x.inPx) + '</td><td>' + mdhm(x.t1) + '</td><td>' + fp(x.outPx) + '</td><td class="' + cls(x.pnl) + '">' + usd(x.pnl) + '</td></tr>').join('') + '</table>');
+    if (cl.length) out.push('<b>最近平掉的仓位</b><table class="smp">' + tableHead('币','数量','开仓','进场均价','平仓','出场均价','盈亏（含手续费）') + cl.map(x => '<tr><td class="' + (x.side > 0 ? 'up' : 'dn') + '">' + esc(x.c) + ' ' + (x.side > 0 ? '多' : '空') + '</td><td>' + fq(x.q) + '</td><td>' + (x.t0 ? mdhm(x.t0) : '早于 ' + mdhm(s.t0)) + '</td><td>' + fp(x.inPx) + '</td><td>' + mdhm(x.t1) + '</td><td>' + fp(x.outPx) + '</td><td class="' + cls(x.pnl) + '">' + usd(x.pnl) + '</td></tr>').join('') + '</table>');
     out.push('<a href="' + exp(e.a) + '" target="_blank" rel="noopener">在 Hyperliquid 上查看 ↗</a> <span class="mu">' + e.a + '</span>' + cpBtn(e.a));
     return out.map(x => '<div>' + x + '</div>').join('');
   }
@@ -3976,14 +4146,13 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const svg = $('etf-c'), Wd = width || 360, G = 50, pw = Math.max(140, Wd - G), H = 132, top = 8, bot = 112;
     const n = B.length; if (!n) { svg.style.height = '0px'; setHTML(svg, ''); return; }
     const M = Math.max(1, ...B.map(b => Math.abs(b.tot))), mid = (top + bot) / 2, Y = v => mid - v / M * (bot - top) / 2, bw = pw / n;
-    let o = '<line x1="0" x2="' + pw + '" y1="' + mid + '" y2="' + mid + '" stroke="' + K.rule2 + '"/>';
-    B.forEach((b, i) => { const h = Math.max(1, Math.abs(Y(b.tot) - mid)), x = i * bw + bw * 0.14; o += '<rect x="' + x.toFixed(1) + '" y="' + (b.tot >= 0 ? mid - h : mid).toFixed(1) + '" width="' + Math.max(1, bw * 0.72).toFixed(1) + '" height="' + h.toFixed(1) + '" fill="' + (b.tot >= 0 ? K.up : K.dn) + '" opacity=".85"><title>' + (per === 'd' ? b.k + ' 周' + WDN[new Date(b.k + 'T00:00:00Z').getUTCDay()] : per === 'w' ? b.k + ' 起这一周（' + b.n + ' 个交易日）' : b.k + '（' + b.n + ' 个交易日）') + '：净' + (b.tot >= 0 ? '流入 ' : '流出 ') + usd(Math.abs(b.tot), false) + ' 美元</title></rect>'; });
-    const px = B.map(b => etfPx(b.last)), ok = px.filter(isFinite);
-    if (ok.length > 1) {
-      const lo = Math.min(...ok), hi = Math.max(...ok), pad = (hi - lo) * 0.1 || 1, YP = v => +(bot - (v - lo + pad) / (hi - lo + 2 * pad) * (bot - top)).toFixed(1);
-      o += '<polyline fill="none" stroke="' + K.mute + '" stroke-width="1.2" opacity=".75" points="' + B.map((b, i) => isFinite(px[i]) ? ((i + 0.5) * bw).toFixed(1) + ',' + YP(px[i]) : '').filter(Boolean).join(' ') + '"/>';
-      o += priceLabels(pw, YP, hi, lo);
-    }
+    let o=svgLine(0,pw,mid,mid,K.rule2);
+    B.forEach((b,i)=>{
+      const h=Math.max(1,Math.abs(Y(b.tot)-mid)),x=i*bw+bw*.14,up=b.tot>=0;
+      const tip=(per === 'd' ? b.k + ' 周' + WDN[new Date(b.k + 'T00:00:00Z').getUTCDay()] : per === 'w' ? b.k + ' 起这一周（' + b.n + ' 个交易日）' : b.k + '（' + b.n + ' 个交易日）') + '：净' + (b.tot >= 0 ? '流入 ' : '流出 ') + usd(Math.abs(b.tot), false) + ' 美元';
+      o+=svgBox(x.toFixed(1),(up?mid-h:mid).toFixed(1),Math.max(1,bw*.72).toFixed(1),h.toFixed(1),up?K.up:K.dn,'.85',tip);
+    });
+    o+=priceOverlay(B.map(b=>etfPx(b.last)),i=>((i+.5)*bw).toFixed(1),pw,top,bot,.1,1.2,'.75');
     o += '<text x="2" y="' + (top + 8) + '">+' + usd(M, false) + '</text><text x="2" y="' + bot + '">−' + usd(M, false) + '</text>';
     const every = Math.ceil(n / 7); B.forEach((b, i) => { if ((n - 1 - i) % every === 0) o += '<text x="' + Math.min(pw - 24, Math.max(0, i * bw)).toFixed(1) + '" y="' + (H - 4) + '">' + etfLbl(per, b.k) + '</text>'; });
     svg.style.height = H + 'px'; setHTML(svg, o);
@@ -3999,13 +4168,13 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const src = CFG.etfSrc, hasKey = !!(src === 'cg' ? ETF.keys.cg : ETF.keys.soso);
     $('etf-keyrow').hidden = src === 'paste'; $('etf-pasterow').hidden = src !== 'paste'; $('etf-get').hidden = src !== 'soso';
     $('etf-key').placeholder = hasKey ? '已保存（不显示）；要换就粘贴新的' : (src === 'cg' ? '粘贴 CoinGlass API Key' : '粘贴 SoSoValue API Key') + '（只存在这台电脑上）';
-    setText($('etf-st'), ETF.busy ? '正在取数据…' : ETF.err ? '出错：' + ETF.err : ETF.t && ETF.src === src ? '上次更新 ' + mdhm(ETF.t) + (ETF.note ? '，' + ETF.note : '') : '');
+    setText('etf-st', ETF.busy ? '正在取数据…' : ETF.err ? '出错：' + ETF.err : ETF.t && ETF.src === src ? '上次更新 ' + mdhm(ETF.t) + (ETF.note ? '，' + ETF.note : '') : '');
     $('etf-st').className = ETF.err ? 'warn' : 'mu';
-    setText($('etf-h'), last ? '截至 ' + last.slice(5) + '（美东）' : '');
+    setText('etf-h', last ? '截至 ' + last.slice(5) + '（美东）' : '');
     if (!L) {
       verdict('etf', ETF.busy ? '正在取 ETF 数据…' : '还没有 ETF 数据');
-      setText($('etf-s'), src === 'paste' ? '打开 Farside 的 BTC 页面，把整张表复制下来，粘贴到下面「数据来源」里导入。' : hasKey ? (ETF.err ? '没取到：' + ETF.err : '') : '需要一个 API Key：在下面「数据来源」里选来源、粘贴 Key。SoSoValue 可以免费申请；也可以不用 Key，手动粘贴 Farside 表格。');
-      $('etf-cfg').open = true; etfChart([], 'd', width); setHTML($('etf-t'), ''); return chipH;
+      setText('etf-s', src === 'paste' ? '打开 Farside 的 BTC 页面，把整张表复制下来，粘贴到下面「数据来源」里导入。' : hasKey ? (ETF.err ? '没取到：' + ETF.err : '') : '需要一个 API Key：在下面「数据来源」里选来源、粘贴 Key。SoSoValue 可以免费申请；也可以不用 Key，手动粘贴 Farside 表格。');
+      $('etf-cfg').open = true; etfChart([], 'd', width); setHTML('etf-t', ''); return chipH;
     }
     // 结论：最近一日 + 连续几天 + 本周 / 本月
     let st = 0; for (let i = ds.length - 1; i >= 0; i--) { const v = ETF.rows[ds[i]].tot; if (v === 0) break; if (st === 0) st = v > 0 ? 1 : -1; else if ((v > 0) !== (st > 0)) break; else st += v > 0 ? 1 : -1; }
@@ -4013,7 +4182,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     verdict('etf', last.slice(5) + '（周' + wd + '）'+(L.sum?'已披露明细合计 · ':'')+'净' + netText + (Math.abs(st) >= 2 ? '，连续 ' + Math.abs(st) + ' 天' + (st > 0 ? '流入' : '流出') : ''), cls(L.tot));
     const W = etfBuckets('w'), Mo = etfBuckets('m'), wk = W[W.length - 1], pw = W[W.length - 2], mo = Mo[Mo.length - 1];
     const fl = Object.entries(L.f).sort((a, b) => b[1] - a[1]), top1 = fl[0], bot1 = fl[fl.length - 1];
-    setText($('etf-s'), '按已收录交易日 · 当周 ' + usd(wk.tot) + (pw ? '，上一周记录 ' + usd(pw.tot) : '') + '，当月 ' + usd(mo.tot) + '（' + mo.n + ' 个交易日）' + (top1 && top1[1] > 0 ? '；当日流入最多 ' + top1[0] + ' ' + usd(top1[1]) : '') + (bot1 && bot1[1] < 0 ? '，流出最多 ' + bot1[0] + ' ' + usd(bot1[1]) : ''));
+    setText('etf-s', '按已收录交易日 · 当周 ' + usd(wk.tot) + (pw ? '，上一周记录 ' + usd(pw.tot) : '') + '，当月 ' + usd(mo.tot) + '（' + mo.n + ' 个交易日）' + (top1 && top1[1] > 0 ? '；当日流入最多 ' + top1[0] + ' ' + usd(top1[1]) : '') + (bot1 && bot1[1] < 0 ? '，流出最多 ' + bot1[0] + ' ' + usd(bot1[1]) : ''));
     const per = CFG.etfPer, B = etfBuckets(per).slice(per === 'd' ? -30 : per === 'w' ? -20 : -12); etfChart(B, per, width);
     // 分基金：最近一日 / 本周 / 本月 / 近 20 个交易日
     const d20 = ds.slice(-20), s20 = {}; let t20 = 0; for (const d of d20) { const r = ETF.rows[d]; t20 += r.tot; for (const t in r.f) s20[t] = (s20[t] || 0) + r.f[t]; }
@@ -4023,7 +4192,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     for (const t of tks) h += '<tr><td title="' + esc(ETFN[t] ? ETFN[t] + ' ' + t : t) + '">' + esc(t) + (ETFN[t] ? ' <span class="mu">' + ETFN[t] + '</span>' : '') + '</td>' + c(L.f[t]) + c(wk.f[t]) + c(mo.f[t]) + c(s20[t]) + '</tr>';
     h += '<tr class="tot"><td>'+(L.sum?'明细和':'来源合计')+'</td>' + c(L.tot) + c(wk.tot, wk.n + ' 个交易日') + c(mo.tot, mo.n + ' 个交易日') + c(t20, d20.length + ' 个交易日，' + d20[0] + ' 起') + '</tr>';
     if (!tks.length) h += '<tr><td colspan="5" class="mu">这个来源只有合计，没有分基金明细</td></tr>';
-    setHTML($('etf-t'), h);
+    setHTML('etf-t', h);
     return chipH;
   }
 
@@ -4165,40 +4334,47 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const span=from===-Infinity?(ids.length?1:128):Math.ceil((bars[n-1].t-from)/MIN);
     return Math.min(n,128,Math.max(1,span));
   }
-  const CGM = [
-    { id: 'bn:p', ex: 'Binance', ty: 'p', pairs: 'BTCUSDT、BTCUSDC 永续 + 币本位 BTCUSD 永续', src: 'kl' },
-    { id: 'bn:s', ex: 'Binance', ty: 's', pairs: 'BTC/USDT', src: 'kl' },
-    { id: 'okx:p', ex: 'OKX', ty: 'p', pairs: 'BTC-USDT、BTC-USD 永续', src: 'okx', feed: 'okx' },
-    { id: 'okx:s', ex: 'OKX', ty: 's', pairs: 'BTC-USDT', src: 'live', feed: 'okxs' },
-    { id: 'by:p', ex: 'Bybit', ty: 'p', pairs: 'BTCUSDT 永续 + 币本位 BTCUSD', src: 'live', feed: 'by' },
-    { id: 'by:s', ex: 'Bybit', ty: 's', pairs: 'BTC/USDT', src: 'live', feed: 'bys' },
-    { id: 'cb:s', ex: 'Coinbase', ty: 's', pairs: 'BTC-USD', src: 'live', feed: 'cb' },
-    { id: 'hl:p', ex: 'Hyperliquid', ty: 'p', pairs: 'BTC 永续', src: 'live', feed: 'hl' },
-    { id: 'bg:p', ex: 'Bitget', ty: 'p', pairs: 'BTCUSDT 永续', src: 'live', feed: 'bg' },
-    { id: 'bg:s', ex: 'Bitget', ty: 's', pairs: 'BTC/USDT', src: 'live', feed: 'bgs' },
-    { id: 'dr:p', ex: 'Deribit', ty: 'p', pairs: 'BTC-PERPETUAL', src: 'live', feed: 'dr' },
-    { id: 'kr:s', ex: 'Kraken', ty: 's', pairs: 'BTC/USD（Coinbase 连不上时才连）', src: 'live', feed: 'cb', localOnly:true },
-    ...Object.entries(extraDefs).map(([id,[ex,pairs]])=>({id,ex,ty:id.split(':')[1],pairs,src:'live',feed:id,extra:true}))
-  ];
-  const CGX=['Binance','OKX','Bybit','Coinbase','Hyperliquid','Gate','Bitget','Deribit','MEXC','BingX','Kraken','HTX','KuCoin','Bitfinex','Crypto.com'],cgList=CGM.filter(m=>!m.localOnly);
-  const CG_DEF = ['bn:p', 'bn:s', 'okx:p', 'okx:s', 'by:p', 'by:s', 'cb:s', 'hl:p'];   // CoinGlass 打开时默认选的 8 个市场
-  const cgM = id => CGM.find(m => m.id === id);
+  // 场所、交易对和历史来源只登记一次。id 后缀定义永续或现货。
+  const CGM=[
+    ['bn:p','Binance','BTCUSDT、BTCUSDC 永续 + 币本位 BTCUSD 永续',undefined,'kl'],
+    ['bn:s','Binance','BTC/USDT',undefined,'kl'],
+    ['okx:p','OKX','BTC-USDT、BTC-USD 永续','okx','okx'],
+    ['okx:s','OKX','BTC-USDT','okxs'],
+    ['by:p','Bybit','BTCUSDT 永续 + 币本位 BTCUSD','by'],
+    ['by:s','Bybit','BTC/USDT','bys'],
+    ['cb:s','Coinbase','BTC-USD','cb'],
+    ['hl:p','Hyperliquid','BTC 永续','hl'],
+    ['bg:p','Bitget','BTCUSDT 永续','bg'],
+    ['bg:s','Bitget','BTC/USDT','bgs'],
+    ['dr:p','Deribit','BTC-PERPETUAL','dr'],
+    ['kr:s','Kraken','BTC/USD（Coinbase 连不上时才连）','cb'],
+    ...Object.entries(extraDefs).map(([id,[ex,pairs]])=>[id,ex,pairs,id])
+  ].map(([id,ex,pairs,feed,src='live'])=>({id,ex,pairs,feed,src,ty:id.at(-1),extra:!!extraDefs[id],localOnly:id==='kr:s'}));
+  const cgList=CGM.filter(m=>!m.localOnly), byId=new Map(CGM.map(m=>[m.id,m])), cgM=id=>byId.get(id);
+  const CG_DEF=cgList.slice(0,8).map(m=>m.id);
+  const CGX=['Binance','OKX','Bybit','Coinbase','Hyperliquid','Gate','Bitget','Deribit','MEXC','BingX','Kraken','HTX','KuCoin','Bitfinex','Crypto.com'];
+  const marketsByExchange=new Map(CGX.map(ex=>[ex,cgList.filter(m=>m.ex===ex)]));
   const cgName = m => m.ex + (m.ty === 'p' ? ' 合约' : ' 现货');
   const CG = { k: {}, okx: {}, err: {}, busy: {}, ver: 0, view: null, hx: null, drag: null, cur: null };
   CFG.cgMk = [...new Set(CFG.cgMk.filter(cgM))];
   const cgStart = (t, iv) => iv === '1w' ? Math.floor((t - 4 * D1) / (7 * D1)) * 7 * D1 + 4 * D1 : Math.floor(t / CGI[iv]) * CGI[iv];
   // 实时成交：10 秒一桶，按 CoinGlass 的交易对口径单独记（和别的卡片用的场所数据分开）
   const CGL = {}; for (const m of CGM) if (m.src !== 'kl') CGL[m.id] = [];
-  function cgT(id, T, u, buy) {
-    const a = CGL[id]; if (!a || !(u > 0) || !isFinite(u)) return; const k = Math.floor((T > 0 ? Math.min(T, N()) : N()) / B) * B;
-    let l = a[a.length - 1]; if(!l||l[0]<k){l=[k,0,0];a.push(l);} else if(l[0]>k){const i=idxLE(a,k);if(i>=0&&a[i][0]===k)l=a[i];else{l=[k,0,0];a.splice(i+1,0,l);}}
-    if (buy) l[1] += u; else l[2] += u;
+  const liveBars = new WeakMap();
+  function cgT(id,T,u,buy) {
+    const a=CGL[id]; if(!a || !(u>0) || !isFinite(u)) return;
+    const now=N(),k=Math.floor((T>0?Math.min(T,now):now)/B)*B;
+    if(a.length && k<a[a.length-1][0]) liveBars.delete(a);
+    tradeBucket(a,k)[buy?1:2]+=u;
   }
   const cgLiveOk = m => m.extra?isStreaming(m.id):m.id === 'kr:s' ? S.cbMode === 'kraken' && live('cb') : m.id === 'cb:s' ? S.cbMode !== 'kraken' && live('cb') : m.id==='by:p'?live('by')&&live('byi'):live(m.feed);
   // 每秒给连着的市场补一个空桶：没有成交的 10 秒也算"有数据、成交为 0"
   function cgTick(t) { const k = Math.floor(t / B) * B; for (const m of CGM) { const a = CGL[m.id]; if (!a || !a.length || !cgLiveOk(m)) continue; const l = a[a.length - 1]; if (!l || l[0] < k) a.push([k, 0, 0]); } }
   // 未观测到的时间桶不参与历史完整性判断以外的计算。
-  function cgCov(id) { const a = CGL[id]; if (!a || !a.length) return [Infinity, -Infinity]; let s = a[a.length - 1][0]; for (let i = a.length - 2; i >= 0; i--) { if (s - a[i][0] > B) break; s = a[i][0]; } const x=marketSessions[id];return [Math.max(s,x?.start||0),a[a.length-1][0]]; }
+  function cgCov(id) {
+    const a=CGL[id];
+    return a?.length ? [Math.max(continuous(a,B),marketSessions[id]?.start||0),a.at(-1)[0]] : [Infinity,-Infinity];
+  }
 
   // ---------- 读历史：币安 K 线（价格 + 三个合约 + 现货 BTC/USDT），OKX 合约主动买卖统计 ----------
   const CGBN = [['p', 'https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT', 0], ['p', 'https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDC', 0], ['p', 'https://dapi.binance.com/dapi/v1/klines?symbol=BTCUSD_PERP', 100], ['s', 'https://api.binance.com/api/v3/klines?symbol=BTCUSDT', 0]];
@@ -4282,10 +4458,43 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   }
 
   // 未覆盖的市场保留状态，只有覆盖当前统计区间的市场才参与图表和合计。
-  function cgLiveBars(id, iv) {
-    const a = CGL[id] || [], m = new Map(); for (const x of a) { const t = cgStart(x[0], iv), y = m.get(t); if (y) { y[0] += x[1]; y[1] += x[2]; } else m.set(t, [x[1], x[2]]); }
-    const [cs, last] = cgCov(id), ms = CGI[iv], now = N();
-    return { m, cs, last, has: t => (!cgM(id)?.extra||t+ms<=now||isStreaming(id)) && cs < t && m.has(t) && Math.min(t + ms, now) <= last + B + 2000 };
+  // 只缓存每个市场当前周期，保留末桶加入前的合计，实时更新不会重复计入。
+  function cgLiveBars(id,iv) {
+    const a=CGL[id]||[], prev=liveBars.get(a);
+    let from=0, m;
+    if(prev?.iv===iv) {
+      if(prev.first!==a[0]) {
+        const first=a.length?cgStart(a[0][0],iv):Infinity;
+        // 保留区间左端被裁剪时，仅重算受影响的第一根。末根也在其中时直接重建。
+        if(first<prev.t) {
+          const i=idxLE(a,prev.last[0]);
+          if(a[i]===prev.last) {
+            m=prev.m; from=i;
+            for(const t of m.keys()) { if(t>=first) break; m.delete(t); }
+            let buy=0,sell=0;
+            for(const row of a) {
+              if(row[0]>=first+CGI[iv]) break;
+              buy+=row[1]; sell+=row[2];
+            }
+            m.set(first,[buy,sell]);
+          }
+        }
+      } else { m=prev.m; from=prev.i; }
+    }
+    if(m) m.set(prev.t,prev.base); else m=new Map();
+    for(let i=from;i<a.length;i++) {
+      const row=a[i], t=cgStart(row[0],iv), base=m.get(t);
+      if(i===a.length-1) liveBars.set(a,{iv,m,t,base,first:a[0],last:row,i});
+      if(base && i<a.length-1) { base[0]+=row[1]; base[1]+=row[2]; }
+      else m.set(t,base?[base[0]+row[1],base[1]+row[2]]:[row[1],row[2]]);
+    }
+    const [cs,last]=cgCov(id),ms=CGI[iv],now=N(),extra=cgM(id)?.extra;
+    return { m,cs,last,has:t=>cs<t && Math.min(t+ms,now)<=last+B+2000 && m.has(t) && (!extra||t+ms<=now||isStreaming(id)) };
+  }
+  function sumMarkets(markets,n) {
+    const b=new Float64Array(n),s=new Float64Array(n);
+    for(const p of markets) for(let i=0;i<n;i++) { b[i]+=p.b[i]; s[i]+=p.s[i]; }
+    return {b,s,k:markets.length};
   }
   function cgData() {
     const iv = CFG.cgIv, K0 = CG.k[iv]; if (!K0 || !K0.bars.length) return null;
@@ -4308,8 +4517,9 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       }
       const use=!awaiting&&ok.subarray(left,end+1).every(v=>v===1) && bars[end].t-bars[left].t===(end-left)*ms; per[m.id]={m,b,s,ok,use};
     }
-    const grp = ty => { const b = new Float64Array(n), s = new Float64Array(n); let k = 0; for (const id in per) { const p = per[id]; if (!p.use)continue; if (ty && p.m.ty !== ty) continue; k++; for (let i = 0; i < n; i++) { b[i] += p.b[i]; s[i] += p.s[i]; } } return { b, s, k }; };
-    return { iv, bars, n, per, sel, awaiting, left, used:sel.filter(m=>per[m.id].use), P: grp('p'), Sp: grp('s'), A: grp(null) };
+    const used=sel.filter(m=>per[m.id].use);
+    const group=ty=>sumMarkets(used.filter(m=>!ty||m.ty===ty).map(m=>per[m.id]),n);
+    return {iv,bars,n,per,sel,awaiting,left,used,P:group('p'),Sp:group('s'),A:group()};
   }
   const cgKey = (anc, t) => anc === 'day' ? Math.floor(t / D1) : Math.floor((t - 4 * D1) / (7 * D1));
   function cgCum(g, bars, i0, i1, anc) {
@@ -4326,8 +4536,12 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       let h = true, l = true; for (let j = i - P; j <= i + P && (h || l); j++) { if (j === i) continue; if (bars[j].h >= bars[i].h) h = false; if (bars[j].l <= bars[i].l) l = false; }
       if (h) hi.push(i); if (l) lo.push(i);
     }
-    for (let k = 1; k < hi.length; k++) { const a = hi[k - 1], b = hi[k]; if (b-a>=4&&b-a<=60&&bars[b].h > bars[a].h && cum[b] < cum[a]) out.push({ a, b, top: true }); }
-    for (let k = 1; k < lo.length; k++) { const a = lo[k - 1], b = lo[k]; if (b-a>=4&&b-a<=60&&bars[b].l < bars[a].l && cum[b] > cum[a]) out.push({ a, b, top: false }); }
+    for(const [turns,top] of [[hi,true],[lo,false]]) for(let k=1;k<turns.length;k++) {
+      const a=turns[k-1],b=turns[k];
+      if(b-a<4 || b-a>60) continue;
+      if(top ? bars[b].h>bars[a].h && cum[b]<cum[a] : bars[b].l<bars[a].l && cum[b]>cum[a])
+        out.push({a,b,top});
+    }
     return out.sort((x, y) => x.b - y.b);
   }
   const cgLbl=(t,iv,long)=>{const d=new Date(t+8*H1).toISOString().slice(0,16).replace('T',' ');return iv==='1d'||iv==='1w'?(long?d:d.slice(5,10)):(long?d.slice(5):d.slice(11));};
@@ -4342,20 +4556,21 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
 
   // ---------- 画图 + 表格 ----------
   function cgUI() {
-    for (const b of document.querySelectorAll('#cg-iv button')) b.classList.toggle('on', b.dataset.v === CFG.cgIv);
-    for (const b of document.querySelectorAll('#cg-show button')) b.classList.toggle('on', b.dataset.v === CFG.cgShow);
-    for (const b of document.querySelectorAll('#cg-scale button')) b.classList.toggle('on', b.dataset.v === CFG.cgScale);
+    const controls=[CFG.cgIv,CFG.cgShow,CFG.cgScale,CFG.cgByEx,CFG.cgAnc,CFG.cgDiv,CFG.cgDl,CFG.bnOnly,CG.common,CG.prior?.iv,...CFG.cgMk].join('|');
+    if(TV.controls===controls && $('cg-mkp').hidden) return;
+    TV.controls=controls;
+    for(const [key,list] of buttons) for(const b of list) b.classList.toggle('on',b.dataset.v===CFG[key]);
     $('cg-byex').checked = CFG.cgByEx; $('cg-anc').value = CFG.cgAnc; $('cg-div').checked = CFG.cgDiv; $('cg-dl').checked = CFG.cgDl;
     $('bn-only').checked=!!CFG.bnOnly;$('bn-only').disabled=!CFG.cgMk.includes('bn:p');
-    const sel=new Set(CFG.cgMk);setText($('cg-mkb'), cgList.filter(m=>sel.has(m.id)).length+'/'+cgList.length+' 个市场'+(sel.has('kr:s')?' + 备用':'')+' ▾');$('cg-common').setAttribute('aria-pressed',String(!!CG.common));
-    for(const id of ['cg-minus','cg-plus'])$(id).disabled=!!CG.common;setText($('cg-common'), CG.common?'返回 '+CGIN[CG.prior.iv]:'共同区间');
+    const sel=new Set(CFG.cgMk);setText('cg-mkb', cgList.filter(m=>sel.has(m.id)).length+'/'+cgList.length+' 个市场'+(sel.has('kr:s')?' + 备用':'')+' ▾');$('cg-common').setAttribute('aria-pressed',String(!!CG.common));
+    for(const id of ['cg-minus','cg-plus'])$(id).disabled=!!CG.common;setText('cg-common', CG.common?'返回 '+CGIN[CG.prior.iv]:'共同区间');
     if (!$('cg-mkp').hidden) {
       const D = CG.cur, vol = {}; let tv = 0;
       if (D) for (const id in D.per) { const p = D.per[id];if(!p.use)continue; let v = 0; for (let i = D.i0; i <= D.i1; i++) v += p.b[i] + p.s[i]; vol[id] = v; tv += v; }
       const src = m => m.extra?streamLabel(m):m.src === 'kl' ? '币安 K 线' : m.src === 'okx' ? (CG.okx[CFG.cgIv] ? '历史统计（' + CGIN[CFG.cgIv] + '）' : CG.okxBlocked>N() ? 'OKX 不让网页读历史，' + (() => { const [cs] = cgCov(m.id); return cs < Infinity ? '实时 ' + mdhm(cs) + ' 起' : '实时'; })() : CFG.cgIv === '1m' ? '1m 只有实时' : '按需读取历史') : (() => { const [cs] = cgCov(m.id); return cs < Infinity ? '实时 ' + mdhm(cs) + ' 起' : cgLiveOk(m) ? '实时，刚连上' : '没连上'; })();
-      const cell = (ex, ty) => { const m = CGM.find(x => x.ex === ex && x.ty === ty); if (!m||m.localOnly) return '<button class="na" disabled>' + (ty === 'p' ? '永续' : '现货') + '</button>'; return '<button aria-pressed="'+sel.has(m.id)+'" aria-label="'+esc(cgName(m))+'" data-mk="' + m.id + '" class="' + (sel.has(m.id) ? 'on' : '') + '" title="' + esc(cgName(m) + '：' + (m.id==='bn:p'&&CFG.bnOnly?'BTCUSDT 永续':m.pairs) + '；' + src(m)) + '">' + (ty === 'p' ? '永续' : '现货') + '</button>'; };
-      setHTML($('cg-mkp'), '<div class="cgq"><button data-q="bn">仅币安</button><button data-q="all">全部 21</button><button data-q="p">仅永续</button><button data-q="s">仅现货</button><button data-q="inv">反选</button><button data-q="def" title="Binance、OKX、Bybit 的合约和现货 + Coinbase + Hyperliquid">默认 8</button><input type="search" placeholder="搜索交易所" aria-label="搜索交易所" autocomplete="off" id="mk-search"></div>' +
-        CGX.map(ex => { const ids = cgList.filter(m => m.ex === ex).map(m => m.id), v = ids.reduce((a, id) => a + (vol[id] || 0), 0), notes = cgList.filter(m => m.ex === ex).map(m => (m.ty === 'p' ? '永续 ' : '现货 ') + src(m).replace(/ · [0-9:]+$/,'').replace('OKX 不让网页读历史，','').replace(/实时 [0-9]{2}-[0-9]{2} /,'实时 ').replace('选中后实时接收','按需连接')).join('；');
+      const cell = (ex, ty) => { const m = marketsByExchange.get(ex).find(x=>x.ty===ty); if (!m) return '<button class="na" disabled>' + (ty === 'p' ? '永续' : '现货') + '</button>'; return '<button aria-pressed="'+sel.has(m.id)+'" aria-label="'+esc(cgName(m))+'" data-mk="' + m.id + '" class="' + (sel.has(m.id) ? 'on' : '') + '" title="' + esc(cgName(m) + '：' + (m.id==='bn:p'&&CFG.bnOnly?'BTCUSDT 永续':m.pairs) + '；' + src(m)) + '">' + (ty === 'p' ? '永续' : '现货') + '</button>'; };
+      setHTML('cg-mkp', '<div class="cgq"><button data-q="bn">仅币安</button><button data-q="all">全部 21</button><button data-q="p">仅永续</button><button data-q="s">仅现货</button><button data-q="inv">反选</button><button data-q="def" title="Binance、OKX、Bybit 的合约和现货 + Coinbase + Hyperliquid">默认 8</button><input type="search" placeholder="搜索交易所" aria-label="搜索交易所" autocomplete="off" id="mk-search"></div>' +
+        CGX.map(ex => { const ids = marketsByExchange.get(ex).map(m => m.id), v = ids.reduce((a, id) => a + (vol[id] || 0), 0), notes = marketsByExchange.get(ex).map(m => (m.ty === 'p' ? '永续 ' : '现货 ') + src(m).replace(/ · [0-9:]+$/,'').replace('OKX 不让网页读历史，','').replace(/实时 [0-9]{2}-[0-9]{2} /,'实时 ').replace('选中后实时接收','按需连接')).join('；');
           return '<div class="cgr" data-exchange="'+ex+'"><span class="n">' + ex + '<small>' + esc(notes) + '</small></span><span class="sh" title="视野内成交额占已选市场的比例"><i style="width:' + (tv > 0 ? Math.round(v / tv * 100) : 0) + '%"></i></span>' + cell(ex, 'p') + cell(ex, 's') + '</div>'; }).join('') +
         '<div class="market-empty" hidden>没有匹配的交易所</div><div class="leg">灰条代表已计入成交额占比。逐笔市场选中后开始收集，点「共同区间」按分钟比较。按交易所显示前 6 个市场，其余合并。</div>'+
         '<div class="cgr" data-exchange="Kraken"><span class="n">Kraken 现货 · 备用<small>仅 Coinbase 回退时生效，不计入上述 21 个</small></span><button style="grid-column:4" data-mk="kr:s" class="'+(sel.has('kr:s')?'on':'')+'">备用</button></div>');
@@ -4378,9 +4593,9 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const stack=panels.view==='flow';
     if (!K0 || !K0.bars.length) {
       verdict('cvd', CG.err[iv] ? '没读到币安 ' + CGIN[iv] + ' K 线：' + CG.err[iv] + '（10 秒后重试）' : '正在读取 ' + CGIN[iv] + ' K 线…');
-      CG.cur=null; $('cvd-tip').style.display='none'; ['desk-status','cg-h','cg-times','cvd-leg'].forEach(x=>setText($(x), ''));
-      $('cg-overview').disabled=true;setText($('cg-overview'), CG.err[iv]?'CVD 暂无数据':'CVD 加载中');
-      setHTML($('cg-st'), ''); setHTML($('cg-t'), ''); setHTML(svg, ''); svg.style.height = '40px'; return;
+      CG.cur=null; $('cvd-tip').style.display='none'; ['desk-status','cg-h','cg-times','cvd-leg'].forEach(x=>setText(x, ''));
+      $('cg-overview').disabled=true;setText('cg-overview', CG.err[iv]?'CVD 暂无数据':'CVD 加载中');
+      setHTML('cg-st', ''); setHTML('cg-t', ''); setHTML(svg, ''); svg.style.height = '40px'; return;
     }
     width ??= svg.clientWidth;
     const key = (stack?DESK.rev+"."+innerHeight+"."+Math.round(svg.getBoundingClientRect().top+scrollY)+"."+$("desk-status").offsetHeight:"main") + "|" +Number(!!CG.closed)+"|"+CG.ver + '|' + iv + '|' + CFG.cgMk.join() + '|' + CFG.bnOnly + "|" + CFG.cgShow + CFG.cgByEx + CFG.cgAnc + CFG.cgScale + CFG.cgDiv + CFG.cgDl + '|' + (CG.view ? CG.view.nv + ',' + CG.view.off : '') + '|' + width + '|' + CFG.updn;
@@ -4416,9 +4631,9 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const C = CGC(), lines = [];
     if (CFG.cgByEx) {
       const ok = id => show === 'perp' ? D.per[id].m.ty === 'p' : show === 'spot' ? D.per[id].m.ty === 's' : true;
-      const ids = Object.keys(D.per).filter(k=>D.per[k].use).filter(ok).filter(id => D.per[id].ok.subarray(i0, i1 + 1).some(x => x)).map(id => [id, sum(D.per[id])]).sort((a, b) => (b[1].b + b[1].s) - (a[1].b + a[1].s));
+      const ids=D.used.map(m=>m.id).filter(ok).map(id=>[id,sum(D.per[id])]).sort((a,b)=>(b[1].b+b[1].s)-(a[1].b+a[1].s));
       for (const [id] of ids.slice(0,6)) { const p = D.per[id]; lines.push({ n: cgName(p.m), g: p, col: C[p.m.ex] || K.mute, dash: p.m.ty === 's' ? '5,3' : '' }); }
-      if(ids.length>6){const g={b:new Float64Array(n),s:new Float64Array(n)};for(const [id] of ids.slice(6))for(let j=0;j<n;j++){g.b[j]+=D.per[id].b[j];g.s[j]+=D.per[id].s[j];}lines.push({n:"其他",g,col:K.mute});}
+      if(ids.length>6) lines.push({n:'其他',g:sumMarkets(ids.slice(6).map(([id])=>D.per[id]),n),col:K.mute});
     } else {
       if ((show === 'pvs' || show === 'perp') && hp) lines.push({ n: '合约', g: D.P, col: K.perp });
       if ((show === 'pvs' || show === 'spot') && hs) lines.push({ n: '现货', g: D.Sp, col: K.spot });
@@ -4437,17 +4652,23 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     let o = '', gut = '';
     // 时间刻度
     const step = Math.max(1, Math.ceil(nv / Math.max(2, Math.floor(pw / 80))));
-    for (let i = i1; i >= i0; i -= step) { const x = X(i); o += '<line x1="' + x.toFixed(1) + '" x2="' + x.toFixed(1) + '" y1="' + pT + '" y2="' + dB + '" stroke="' + K.grid + '"/>'; if (x > 18 && x < pw - 18) o += '<text x="' + x.toFixed(1) + '" y="' + (H - 3) + '" text-anchor="middle">' + cgLbl(bars[i].t, iv) + '</text>'; }
-    for (const y of [pB + 6, cB + 5]) o += '<line x1="0" x2="' + pw + '" y1="' + y + '" y2="' + y + '" stroke="' + K.rule + '"/>';
+    for(let i=i1;i>=i0;i-=step) {
+      const x=X(i),px=x.toFixed(1);
+      o+=svgLine(px,px,pT,dB,K.grid);
+      if(x>18&&x<pw-18) o+='<text x="'+px+'" y="'+(H-3)+'" text-anchor="middle">'+cgLbl(bars[i].t,iv)+'</text>';
+    }
+    for(const y of [pB+6,cB+5]) o+=svgLine(0,pw,y,y,K.rule);
     // K 线（币安 BTCUSDT 永续）
     const cw = Math.max(1, Math.min(9, bw * 0.68));
     for (let i = i0; i <= i1; i++) {
       const b = bars[i], x = X(i), upc = b.c >= b.o, col = upc ? K.up : K.dn, y1 = YP(Math.max(b.o, b.c)), y2 = YP(Math.min(b.o, b.c));
-      o += '<line x1="' + x.toFixed(1) + '" x2="' + x.toFixed(1) + '" y1="' + YP(b.h) + '" y2="' + YP(b.l) + '" stroke="' + col + '"/>';
-      if (bw >= 2.5) o += '<rect x="' + (x - cw / 2).toFixed(1) + '" y="' + y1 + '" width="' + cw.toFixed(1) + '" height="' + Math.max(1, y2 - y1).toFixed(1) + '" fill="' + col + '"/>';
+      const px=x.toFixed(1);
+      o+=svgLine(px,px,YP(b.h),YP(b.l),col);
+      if(bw>=2.5) o+=svgBox((x-cw/2).toFixed(1),y1,cw.toFixed(1),Math.max(1,y2-y1).toFixed(1),col);
     }
     gut += priceLabels(pw, YP, hi, lo);
-    const lb = bars[i1]; gut += '<rect x="' + (pw + 2) + '" y="' + (YP(lb.c) - 7) + '" width="' + (G - 4) + '" height="14" rx="3" fill="' + (lb.c >= lb.o ? K.up : K.dn) + '"/><text class="tg" x="' + (pw + 2 + (G - 4) / 2) + '" y="' + (YP(lb.c) + 3.5) + '" text-anchor="middle">' + num(lb.c, 0) + '</text>';
+    const label=(y,txt,col)=>'<rect x="' + (pw + 2) + '" y="' + (y - 7) + '" width="' + (G - 4) + '" height="14" rx="3" fill="' + col + '"/><text class="tg" x="' + (pw + 2 + (G - 4) / 2) + '" y="' + (y + 3.5) + '" text-anchor="middle">' + txt + '</text>';
+    const lb=bars[i1]; gut+=label(YP(lb.c),num(lb.c,0),lb.c>=lb.o?K.up:K.dn);
     // 背离：价格上连两个摆动点
     for (const d of divs) {
       if (d.b < i0 || d.a > i1 || d.b > i1) continue; const ya = d.top ? YP(bars[d.a].h) - 3 : YP(bars[d.a].l) + 3, yb = d.top ? YP(bars[d.b].h) - 3 : YP(bars[d.b].l) + 3, col = d.top ? K.dn : K.up;
@@ -4467,23 +4688,26 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     }
     if (Yc) { o += '<line x1="0" x2="' + pw + '" y1="' + Yc(0) + '" y2="' + Yc(0) + '" stroke="' + K.rule2 + '" stroke-dasharray="3,3"/>'; gut += '<text x="' + (pw + 4) + '" y="' + (Yc(0) + 3) + '">0</text>'; }
     tags.sort((a, b) => a[0] - b[0]); let py = -99;
-    for (const [y0, txt, col] of tags) { const y = Math.max(y0, py + 15); py = y; gut += '<rect x="' + (pw + 2) + '" y="' + (y - 7) + '" width="' + (G - 4) + '" height="14" rx="3" fill="' + col + '"/><text class="tg" x="' + (pw + 2 + (G - 4) / 2) + '" y="' + (y + 3.5) + '" text-anchor="middle">' + txt + '</text>'; }
+    for(const [y,txt,col] of tags) { py=Math.max(y,py+15); gut+=label(py,txt,col); }
     o += '<text class="ph" x="0" y="' + (cT + 8) + '">CVD · ' + ({ view: '从视野起点累计', day: '每日（北京 8 点）归零', week: '每周一（北京 8 点）归零', all: '从已加载起点累计' })[anc] + ' · ' + (CFG.cgScale === 'amt' || lines.length < 2 ? '比金额' : '比走势') + '</text>';
     // Delta 柱
     if (CFG.cgDl&&dg.k) {
       let m = 0; for (let i = i0; i <= i1; i++) m = Math.max(m, Math.abs(dg.b[i] - dg.s[i])); const mid = (dT + dB) / 2, sc = m > 0 ? (dB - dT) / 2 / m : 0;
-      o += '<line x1="0" x2="' + pw + '" y1="' + mid + '" y2="' + mid + '" stroke="' + K.rule2 + '"/>';
-      for (let i = i0; i <= i1; i++) { const d = dg.b[i] - dg.s[i], h = Math.max(0.5, Math.abs(d) * sc); o += '<rect x="' + (X(i) - cw / 2).toFixed(1) + '" y="' + (d >= 0 ? mid - h : mid).toFixed(1) + '" width="' + cw.toFixed(1) + '" height="' + h.toFixed(1) + '" fill="' + (d >= 0 ? K.up : K.dn) + '" opacity=".8"/>'; }
+      o+=svgLine(0,pw,mid,mid,K.rule2);
+      for(let i=i0;i<=i1;i++) {
+        const d=dg.b[i]-dg.s[i],h=Math.max(.5,Math.abs(d)*sc);
+        o+=svgBox((X(i)-cw/2).toFixed(1),(d>=0?mid-h:mid).toFixed(1),cw.toFixed(1),h.toFixed(1),d>=0?K.up:K.dn,'.8');
+      }
       o += '<text class="ph" x="0" y="' + (dT + 7) + '">Delta（' + ({ pvs: '合计', sum: '合计', perp: '合约', spot: '现货' })[show] + '）</text>';
       if (m > 0) gut += '<text x="' + (pw + 4) + '" y="' + (dT + 6) + '">' + usd(m, false) + '</text>';
     }
-    setHTML(svg, o + gut + '<rect x="0" y="0" width="' + pw + '" height="' + dB + '" fill="transparent"/><g id="cg-hv"></g>');
+    setHTML(svg,o+gut+hoverLayer(pw,dB));
     Object.assign(D, { lines, X, bw, pw, YP, dB, H, divs });
     }
     // 顶部数字（视野内）
     const card = (k, val2, c, sub, tip) => '<div' + (tip ? ' title="' + esc(tip) + '"' : '') + '><span class="k">' + k + '</span><b class="' + c + '">' + val2 + '</b><span class="s">' + sub + '</span></div>';
     const stt = cgState(vp.n, vs.n, hp, hs), ba = va.b + va.s > 0 ? va.b / (va.b + va.s) : NaN, bp = x => x.b + x.s > 0 ? (x.b / (x.b + x.s) * 100).toFixed(1) + '%' : '—';
-    setHTML($('cg-st'), card('合约净额 · 视野内', hp ? usd(vp.n) : '—', hp ? cls(vp.n) : 'mu', hp ? '买 ' + usd(vp.b, false) + ' · 卖 ' + usd(vp.s, false) : '无完整合约数据') +
+    setHTML('cg-st', card('合约净额 · 视野内', hp ? usd(vp.n) : '—', hp ? cls(vp.n) : 'mu', hp ? '买 ' + usd(vp.b, false) + ' · 卖 ' + usd(vp.s, false) : '无完整合约数据') +
       card('现货净额 · 视野内', hs ? usd(vs.n) : '—', hs ? cls(vs.n) : 'mu', hs ? '买 ' + usd(vs.b, false) + ' · 卖 ' + usd(vs.s, false) : '无完整现货数据') +
       card('主动买入占比 · 视野内', isFinite(ba) ? (ba * 100).toFixed(1) + '%' : '—', ba > 0.5 ? 'up' : ba < 0.5 ? 'dn' : 'mu', '合约 ' + (hp ? bp(vp) : '—') + ' · 现货 ' + (hs ? bp(vs) : '—'), '视野内主动买入额 ÷ 主动买卖总额，高于 50% 说明买方更主动') +
       card('现货 vs 合约 · 视野内', stt ? stt[0] : '—', stt ? stt[2] : 'mu', stt ? stt[1] : '需要同时选中现货和合约') +
@@ -4494,11 +4718,11 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const lost=omitted.map(cgName);
     const label= !D.sel.length?'请先选择 CVD 市场':!D.used.length?'所选市场历史不足，暂无可比的 CVD':!lines.length?'当前显示类型没有可用市场，请切换显示类型或选择相应市场':stt?'视野净额 · '+stt[1]:(hp?'合约':'现货')+'视野净额 '+usd(hp?vp.n:vs.n);
     const warning=lost.length?'已计入 '+D.used.length+'/'+D.sel.length+' 个市场 · '+(CG.common?'逐笔数据收集中'+(CG.closed?'，等待完整收线':'，从下一完整分钟计入'):'历史不足，可切换「共同区间」'):'';
-    setText($('cvd-v'), [status,D.awaiting?K0.extErr||'正在补齐累计起点':label,warning].filter(Boolean).join(' · '));
+    setText('cvd-v', [status,D.awaiting?K0.extErr||'正在补齐累计起点':label,warning].filter(Boolean).join(' · '));
     $('cvd-v').title=lost.length?'未计入 '+lost.join('、'):''; $('cvd-v').className='verdict '+(status||lost.length?'warn':stt?stt[2]:'mu');
-    setText($('cg-h'), span);
-    setText($('cg-times'), (CG.common?'共同区间 · ':'')+nv+' 根 · '+(v.off?'历史视野':!TV.closed?'含未收线':'已收线')+' · '+hms(K0.at)+' 更新');
-    if(stack){setText($('detail-range'), CGIN[iv]+'　'+span+'　·　已计入 '+D.used.length+' / '+D.sel.length+' 个市场');$('export-view').disabled=!D.used.length;}
+    setText('cg-h', span);
+    setText('cg-times', (CG.common?'共同区间 · ':'')+nv+' 根 · '+(v.off?'历史视野':!TV.closed?'含未收线':'已收线')+' · '+hms(K0.at)+' 更新');
+    if(stack){setText('detail-range', CGIN[iv]+'　'+span+'　·　已计入 '+D.used.length+' / '+D.sel.length+' 个市场');$('export-view').disabled=!D.used.length;}
     if(stack){const top=$('cg-overview');top.disabled=false;top.classList.toggle('missing',D.used.length!==D.sel.length);setText(top, 'CVD 计入 '+D.used.length+' / '+D.sel.length+'　·　'+D.P.k+' 永续　'+D.Sp.k+' 现货');}
     const tail = g => lines.find(l => l.g === g)?.cv[i1] ?? cgCum(g, bars, i0, i1, anc)[i1];
     const amt=(v,sign=true)=>'<td title="'+(Number.isFinite(v)?num(v,2)+' USD':'无可比值')+'">'+usd(v,sign)+'</td>';
@@ -4520,8 +4744,9 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       return row(cgName(m),p.use?p:null,tag,(m.id==='bn:p'&&CFG.bnOnly?'BTCUSDT 永续':m.pairs)+' · '+(m.src==='kl'?'交易所 K 线':m.src==='okx'?'统计或本机逐笔':'本机逐笔'));
     }).join('');
     const totals=(hp?row('合约合计',D.P,D.P.k+' 个','',true):'')+(hs?row('现货合计',D.Sp,D.Sp.k+' 个','',true):'')+(hp&&hs?row('全部合计',D.A,D.A.k+' 个','',true):'');
-    setHTML($('cg-t'), '<tr><th>交易所 · 视野内</th><th>主动买 $</th><th>主动卖 $</th><th>'+(anc==='view'?'净额 / CVD':'视野净额')+'</th>'+(anc==='view'?'':'<th>线尾 CVD</th>')+'<th>买入%</th><th>成交占比</th><th>覆盖</th></tr>'+totals+detail);
-    setText($('cvd-leg'), 'CVD 按'+base+'累计，表格净额按可见区间统计。日、周均按 UTC 切分，横轴为北京时间。币安合约'+(CFG.bnOnly?'仅统计 BTCUSDT 永续':'汇总 USDT、USDC 和币本位永续')+'，现货为 BTC/USDT。仅统计数据完整的市场，逐笔市场仅覆盖本机连续接收期间（最长 40 小时）。稳定币按 1 美元折算。'+(anc!=='view'?' 线尾和视野净额起点不同，已分列。':'')+(CG.okxErr&&CFG.cgMk.includes('okx:p')?' OKX 历史接口不可用。':'')+(stack?' 资金费率实线为结算点或本机报价连线。短周期虚线按 1 分钟溢价 OHLC 均值、滚动 8 小时递增权重和 0.01% 利息估算，可能有误差。':''));
+    const netCols=anc==='view'?['净额 / CVD']:['视野净额','线尾 CVD'];
+    setHTML('cg-t',tableHead('交易所 · 视野内','主动买 $','主动卖 $',...netCols,'买入%','成交占比','覆盖')+totals+detail);
+    setText('cvd-leg', 'CVD 按'+base+'累计，表格净额按可见区间统计。日、周均按 UTC 切分，横轴为北京时间。币安合约'+(CFG.bnOnly?'仅统计 BTCUSDT 永续':'汇总 USDT、USDC 和币本位永续')+'，现货为 BTC/USDT。仅统计数据完整的市场，逐笔市场仅覆盖本机连续接收期间（最长 40 小时）。稳定币按 1 美元折算。'+(anc!=='view'?' 线尾和视野净额起点不同，已分列。':'')+(CG.okxErr&&CFG.cgMk.includes('okx:p')?' OKX 历史接口不可用。':'')+(stack?' 资金费率实线为结算点或本机报价连线。短周期虚线按 1 分钟溢价 OHLC 均值、滚动 8 小时递增权重和 0.01% 利息估算，可能有误差。':''));
     if(!$('cg-mkp').hidden)cgUI();
     cgHover();
   }
@@ -4675,19 +4900,18 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       const tag=nowQuote?qLast:last||qLast;
       labels+=axis(fy,dsRate,tag?.[1],tag===qLast?K.spot:fc);
     }else marks+=status(fp,fr.busy?'读取费率…':'此区间没有结算或报价样本');
-    svg.style.height=H+'px';setHTML(svg, html+marks+labels+'<rect x="0" y="0" width="'+pw+'" height="'+H+'" fill="transparent"/><g id="cg-hv"></g>');
+    svg.style.height=H+'px'; setHTML(svg,html+marks+labels+hoverLayer(pw,H));
     Object.assign(D,{data,panel,H,oy,ry,fy,of,rname});
     const info=(a,k,key)=>{
       const cnt=rg.filter(r=>r[key]).length;
       const trouble=a.err||(!cnt&&!a.busy&&key!=='paid'?'区间无样本':'')||(a.at&&N()-a.at>(key==='settled'?8:3)*MIN?'缓存超时':'');
       return '<span class="'+(trouble?'warn':'')+'">'+k+' '+(a.busy&&!a.at?'加载中':(trouble?trouble+' · ':'')+(key==='paid'?rg.reduce((s,r)=>s+r.fees.length,0)+' 次':cnt+'/'+n+' 根'))+'</span>';
     };
-    setHTML($('desk-status'), '<div>'+info(oi,'持仓量','oi')+info(ls,'多空比','ratio')+info(fr,'结算','paid')+
+    setHTML('desk-status', '<div>'+info(oi,'持仓量','oi')+info(ls,'多空比','ratio')+info(fr,'结算','paid')+
      '</div><div>北京时间　·　OI / 多空比 '+CGIN[data.per]+' 采样　·　<span style="color:var(--fee-color)">● 结算</span>　'+(qLast?'<span style="color:var(--spot)">━ 报价</span>':'')+''+(eLast?'　<span title="按一分钟溢价估算，不能代替实际结算值" style="color:var(--spot)">┄ 估算</span>':'')+'</div>');
   }
-  function deskHover(g,tip,D){
-    if(CG.hx==null||CG.drag||CG.hx>D.pw||CG.hx<0){g.innerHTML='';tip.style.display='none';return;}
-    const i=Math.max(D.i0,Math.min(D.i1,D.i0+Math.floor(CG.hx/D.bw))), r=D.data.rows[i], x=D.X(i);
+  function deskHover(g,tip,D,i){
+    const r=D.data.rows[i], x=D.X(i);
     let s='<path d="M'+x+' 0V'+(D.H-22)+'" fill="none" stroke="'+K.mute+'" stroke-dasharray="3 3"/>';
     const list=['<b>'+cgLbl(r.t,D.iv,true)+' · '+CGIN[D.iv]+'</b>　收 '+num(D.bars[i].c,1),'<span class="mu">累计 CVD　/　本根 Delta</span>'];
     const dot=(y,col)=>{if(Number.isFinite(y))s+='<circle cx="'+x+'" cy="'+y+'" r="3.5" fill="'+col+'" stroke="'+K.bg+'"/>';};
@@ -4706,10 +4930,11 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   }
   function cgHover() {
     const g = $('cg-hv'), tip = $('cvd-tip'), D = CG.cur; if (!g || !tip) return;
-    if(D?.stack){deskHover(g,tip,D);return;}
-    if (!D || !D.X || CG.hx == null || CG.drag) { g.innerHTML = ''; tip.style.display = 'none'; return; }
-    const i = Math.max(D.i0, Math.min(D.i1, D.i0 + Math.floor(CG.hx / D.bw))), x = D.X(i).toFixed(1), b = D.bars[i], iv = D.iv;
-    let s = '<line x1="' + x + '" x2="' + x + '" y1="0" y2="' + D.dB + '" stroke="' + K.mute + '" stroke-dasharray="2,2"/>';
+    if (!D?.X || CG.hx==null || CG.drag || D.stack&&(CG.hx>D.pw||CG.hx<0)) { g.innerHTML = ''; tip.style.display = 'none'; return; }
+    const i = Math.max(D.i0, Math.min(D.i1, D.i0 + Math.floor(CG.hx / D.bw)));
+    if(D.stack) return deskHover(g,tip,D,i);
+    const x = D.X(i).toFixed(1), b = D.bars[i], iv = D.iv;
+    let s=svgLine(x,x,0,D.dB,K.mute,'2,2');
     const rows = ['<b>' + cgLbl(b.t, iv, true) + '</b> <span class="mu">' + CGIN[iv] + '</span>', '开 / 收 ' + num(b.o, 1) + ' → <span class="' + cls(b.c - b.o) + '">' + num(b.c, 1) + '</span>', '高 / 低 ' + num(b.h, 1) + ' / ' + num(b.l, 1) + ' · ' + '<span class="' + cls(b.c - b.o) + '">' + pct((b.c / b.o - 1) * 100) + '</span>', '<span class="mu">　　　　 本根 Delta · CVD</span>'];
     for (const L of D.lines) { const d = L.g.b[i] - L.g.s[i], c = L.cv[i]; if (L.Y && isFinite(c)) s += '<circle cx="' + x + '" cy="' + L.Y(c) + '" r="3" fill="' + L.col + '" stroke="' + K.bg + '"/>'; rows.push('<span style="color:' + L.col + '">' + L.n + '</span> <span class="' + cls(d) + '">' + usd(d) + '</span> · ' + (isFinite(c) ? usd(c) : '—')); }
     const miss = D.sel.filter(m => !D.per[m.id].use); if (miss.length) rows.push('<span class="warn">未计入 ' + miss.map(cgName).join('、') + '</span>');
@@ -4734,7 +4959,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     const liqWidth = $('lq-c').clientWidth, etfWidth = $('etf-c').clientWidth;
     if(N()-(S.pxAt||0)>45000)S.px=NaN; if(Q.ok&&N()-Q.t>3*MIN){Q.ok=false;Q.ver++;} const t = N(), wms = W * 1000, R = tfStats(W);
     { const el = $('px'), tx = S.px > 0 ? num(S.px, 1) : '—'; if (el.textContent !== tx) { if (S.px > 0 && S.pxShown > 0 && S.px !== S.pxShown) { el.classList.remove('tu', 'td'); void el.offsetWidth; el.classList.add(S.px > S.pxShown ? 'tu' : 'td'); } S.pxShown = S.px; el.textContent = tx; } }
-    setText($('pxchg'), wl() + ' ' + pct(R.pp)); $('pxchg').className = cls(R.pp);
+    setText('pxchg', wl() + ' ' + pct(R.pp)); $('pxchg').className = cls(R.pp);
     {
       const D = S.day, el = $('pxday'); if (D && S.px > 0 && t < D.t0 + 864e5) {
         const r = (S.px / D.open - 1) * 100; setText(el, '今日 ' + pct(r)); el.className = cls(r);
@@ -4749,7 +4974,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
         return '<i class="dot ' + (ok ? (S.rest[k] || (k === 'cb' && S.cbMode !== 'ws') ? 'rest' : 'ok') : f ? 'bad' : '') + '" title="' + esc(feedTip(k, nm)) + '"></i>';
       }).join('');
       const late = S.started && t - S.started > 15000 && bad.length;
-      setHTML($('feeds'), '<span class="fsum" title="只统计行情连接，历史覆盖见各图。青 = 实时推送；蓝 = 改用接口轮询；橙 = 连上了但没数据；灰 = 未连接。鼠标移到圆点上看是哪家">行情连接 ' + okn + '/' + FEEDS.length + '</span>' + dots +
+      setHTML('feeds', '<span class="fsum" title="只统计行情连接，历史覆盖见各图。青 = 实时推送；蓝 = 改用接口轮询；橙 = 连上了但没数据；灰 = 未连接。鼠标移到圆点上看是哪家">行情连接 ' + okn + '/' + FEEDS.length + '</span>' + dots +
         (late ? '<span class="fbad" title="' + esc(bad.join('、')) + '">' + esc(bad.slice(0, 2).join('、')) + (bad.length > 2 ? ' 等 ' + bad.length + ' 家' : '') + '没连上</span>' : ''));
     }
 
@@ -4760,10 +4985,10 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       const p = atS(S.oiH[v], t - wms, 420e3), c = p > 0 ? (cur / p - 1) * 100 : null;
       return '<tr><td>' + vn(v) + '</td><td>' + num(cur,2) + ' BTC</td><td class="' + cls(c) + '"' + (c == null ? ' title="这个场所的持仓历史还不够 ' + wl() + '"' : '') + '>' + (c == null ? '历史不够' : pct(c)) + '</td><td></td></tr>';
     }).join('');
-    setHTML($('oi-t'), '<tr><th>场所</th><th>持仓</th><th>' + wl() + '变化</th><th>倍数</th></tr>' + oiRows +
+    setHTML('oi-t', '<tr><th>场所</th><th>持仓</th><th>' + wl() + '变化</th><th>倍数</th></tr>' + oiRows +
       '<tr class="tot"><td>合计</td><td>' + (tot > 0 ? num(tot,2) + ' BTC' : '—') + '</td><td class="' + cls(R.oc) + '"' + (R.ocUse.length ? ' title="' + esc('变化按 ' + R.ocUse.map(vn).join('、') + ' 计算') + '"' : '') + '>' + pct(R.oc) + '</td>' + anCell(S.anOI, '持仓量变化幅度') + '</tr>' +
       (miss.length ? '<tr><td colspan="4" class="mu" style="font-weight:400">未计入：' + miss.join('、') + '（暂无数据）</td></tr>' : ''));
-    setText($('oi-h'), '价格 ' + wl() + ' ' + pct(R.pp));
+    setText('oi-h', '价格 ' + wl() + ' ' + pct(R.pp));
     verdict('oi', R.q ? R.q[0] : '预热中：持仓或价格历史还不够一个窗口', (R.q ? R.q[1] : 'mu'));
 
     const lastD = S.div[S.div.length - 1]; cgRender(false, cvWidth);
@@ -4773,49 +4998,50 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       const r = freshRate(v), b = basis(v);
       return '<tr><td>' + vn(v) + (v === 'hl' ? '<span class="mu"> 每小时×8</span>' : '') + '</td><td class="' + (!isFinite(r) ? 'mu' : r >= 0.01 ? 'up' : r < 0.005 ? 'dn' : 'mu') + '">' + frs(r) + '</td><td class="' + cls(b) + '">' + bpf(b) + '</td></tr>';
     }).join('');
-    setHTML($('lev-t'), '<tr><th>场所</th><th>资金费率（8小时）</th><th>基差</th></tr>' + (levRows || '<tr><td colspan="3" class="mu">等待数据</td></tr>'));
+    setHTML('lev-t', tableHead('场所','资金费率（8小时）','基差') + (levRows || '<tr><td colspan="3" class="mu">等待数据</td></tr>'));
     const rates=currentRates(); R.fb=average(rates); const f=fv(R.fb), nfl=rates.length; verdict('fr', '费率' + (nfl > 1 ? '均值 ' : ' ') + frs(R.fb) + ' → ' + f[0], f[1]);
     R.bs = basisAvg(); const bb = bv(R.bs); verdict('bs', '基差均值 ' + bpf(R.bs) + ' → ' + bb[0], bb[1]);
-    if (S.nextFund > t&&isFinite(freshRate("bn"))) { const m = Math.floor((S.nextFund - t) / 60000); setText($('lev-h'), '下次结算 ' + Math.floor(m / 60) + '时' + (m % 60) + '分后'); }
-    else setText($('lev-h'), '');
+    if (S.nextFund > t&&isFinite(freshRate("bn"))) { const m = Math.floor((S.nextFund - t) / 60000); setText('lev-h', '下次结算 ' + Math.floor(m / 60) + '时' + (m % 60) + '分后'); }
+    else setText('lev-h', '');
 
     // 现货溢价
     const PV = CFG.prem.map((k, i) => premView(k, R['p' + (i + 1)], t, wms));
-    setHTML($('prem-t'), '<tr><th>地区 · 场所</th><th>当前</th><th>' + wl() + '均值</th><th>本地价格</th></tr>' + PV.map(v => v.row).join(''));
+    setHTML('prem-t', '<tr><th>地区 · 场所</th><th>当前</th><th>' + wl() + '均值</th><th>本地价格</th></tr>' + PV.map(v => v.row).join(''));
     PV.forEach((v, i) => { const el = $('pv' + (i + 1)); setText(el, v.txt); el.className = 'verdict ' + v.c; });
 
     // 强平
     R.lq = renderLiq(t, liqWidth);
 
     // 大单
-    const bl = S.big.filter(x => !isBlocked(x.who) && x.usd >= CFG.BIG).slice(0, 8); setText($('bt-h'), '≥ ' + (CFG.BIG / 1e4) + ' 万美元');
-    setHTML($('bt-t'), '<tr><th>时间</th><th>场所</th><th>方向</th><th>金额(美元)</th><th>价格</th></tr>' + (bl.length ? bl.map(x => '<tr><td class="mu">' + hms(x.t) + '</td><td>' +
+    const bl = S.big.filter(x => !isBlocked(x.who) && x.usd >= CFG.BIG).slice(0, 8); setText('bt-h', '≥ ' + (CFG.BIG / 1e4) + ' 万美元');
+    setHTML('bt-t', tableHead('时间','场所','方向','金额(美元)','价格') + (bl.length ? bl.map(x => '<tr><td class="mu">' + hms(x.t) + '</td><td>' +
       (x.who ? '<a href="' + exp(x.who) + '" target="_blank" rel="noopener" title="' + x.who + '">HL·' + x.who.slice(2, 6) + '</a>' : vn(x.v)) + '</td><td class="' + (x.buy ? 'up' : 'dn') + '">' + (x.buy ? '主动买' : '主动卖') + '</td><td>' + usd(x.usd, false) + '</td><td>' + num(x.px, 1) + '</td></tr>').join('') : '<tr><td colspan="5" class="mu">还没有达到门槛的成交</td></tr>'));
 
     R.wh = renderWhale(); R.trChip = renderTrader(); R.sgChip = renderSignal();
     R.smChip = safeCard('sm', renderSmart); R.etfChip = safeCard('etf', () => renderEtf(etfWidth)); tabBadgeTr(); tabBadgeWh();
 
     // 多空比
-    const LS = S.ls; setText($('ls-h'), LS && LS.src ? '来源：' + LS.src : '');
-    if (!LS) { setText($('ls-v'), '加载中…'); setHTML($('ls-t'), ''); }
-    else if (LS.err || !LS.g?.at(-1)?.timestamp || Math.abs(t-LS.g.at(-1).timestamp)>10*MIN || !LS.g || !LS.g.length) { verdict('ls', '没能取到多空比数据'); setHTML($('ls-t'), ''); }
+    const LS = S.ls; setText('ls-h', LS && LS.src ? '来源：' + LS.src : '');
+    if (!LS) { setText('ls-v', '加载中…'); setHTML('ls-t', ''); }
+    else if (LS.err || !LS.g?.at(-1)?.timestamp || Math.abs(t-LS.g.at(-1).timestamp)>10*MIN || !LS.g || !LS.g.length) { verdict('ls', '没能取到多空比数据'); setHTML('ls-t', ''); }
     else {
       const g1 = LS.g[LS.g.length - 1], g0 = LS.g[0], q1 = Math.abs(t-LS.tp.at(-1)?.timestamp)<10*MIN?LS.tp.at(-1):null, q0 = LS.tp[0], la = +g1.longAccount * 100;
       verdict('ls', '全体账户中 '+la.toFixed(1)+'% 做多 · '+hm(+g1.timestamp), (la >= 65 ? 'up' : la <= 40 ? 'dn' : 'mu'));
-      setHTML($('ls-t'), '<tr><th>指标</th><th>最新</th><th>约 1 小时前</th></tr><tr><td>账户多空比</td><td>' + (+g1.longShortRatio).toFixed(4) + '</td><td class="mu">' + (g1.timestamp-g0.timestamp===H1?(+g0.longShortRatio).toFixed(4):'—') + '</td></tr>' +
-        (q1 ? '<tr><td>大户持仓多空比</td><td>' + (+q1.longShortRatio).toFixed(4) + '</td><td class="mu">' + (q1.timestamp-q0.timestamp===H1?(+q0.longShortRatio).toFixed(4):'—') + '</td></tr>' : ''));
+      const ratioRow=(name,last,first)=>rowHTML(cellHTML(name),cellHTML((+last.longShortRatio).toFixed(4)),
+        cellHTML(last.timestamp-first.timestamp===H1?(+first.longShortRatio).toFixed(4):'—','mu'));
+      setHTML('ls-t',tableHead('指标','最新','约 1 小时前')+ratioRow('账户多空比',g1,g0)+(q1?ratioRow('大户持仓多空比',q1,q0):''));
       const d1 =g1.timestamp-g0.timestamp!==H1?NaN: (+g1.longShortRatio) - (+g0.longShortRatio);
       R.lsChip = chip('多空比', (+g1.longShortRatio).toFixed(4) + ' · ' + la.toFixed(0) + '%多' + (Math.abs(d1) >= 0.02 ? (d1 > 0 ? ' ↑' : ' ↓') : ''), la >= 65 ? 'up' : la <= 40 ? 'dn' : 'mu',
         LS.src + '账户多空比 ' + (+g1.longShortRatio).toFixed(4) + '（1 小时前 ' + (g1.timestamp-g0.timestamp===H1?(+g0.longShortRatio).toFixed(4):'—') + '），' + la.toFixed(1) + '% 的账户做多' + (q1 ? '；大户持仓多空比 ' + (+q1.longShortRatio).toFixed(4) : ''));
     }
 
     // 提醒记录 + 命中率
-    setText($('al-h'), CFG.sound ? '声音已开' : '声音关（点右上角打开）');
+    setText('al-h', CFG.sound ? '声音已开' : '声音关（点右上角打开）');
     const oc = (a, k) => typeof a[k] === 'number' ? '<span class="' + cls(a[k]) + '">' + pct(a[k], 2) + '</span>' : a[k] === null ? '—' : '…';
     const visibleLogs=ALOG.filter(visibleWatchLog);
-    setHTML($('al-log'), visibleLogs.length ? visibleLogs.slice(0, 6).map(a => '<tr><td class="mu" style="width:1%">' + hms(a.t) + '</td><td class="l ' + (a.kind === 'up' ? 'up' : a.kind === 'dn' ? 'dn' : '') + '">' + alTxt(a) + '</td><td class="mu" title="提醒后 15 分钟 / 60 分钟的价格变化" style="width:1%">' + oc(a, 'r15') + ' / ' + oc(a, 'r60') + '</td></tr>').join('') : '<tr><td class="mu">还没有触发过提醒</td></tr>');
+    setHTML('al-log', visibleLogs.length ? visibleLogs.slice(0, 6).map(a => '<tr><td class="mu" style="width:1%">' + hms(a.t) + '</td><td class="l ' + (a.kind === 'up' ? 'up' : a.kind === 'dn' ? 'dn' : '') + '">' + alTxt(a) + '</td><td class="mu" title="提醒后 15 分钟 / 60 分钟的价格变化" style="width:1%">' + oc(a, 'r15') + ' / ' + oc(a, 'r60') + '</td></tr>').join('') : '<tr><td class="mu">还没有触发过提醒</td></tr>');
     const ST = alStats(), ks = Object.keys(ST).sort((a, b) => ST[b].n - ST[a].n);
-    setHTML($('al-st'), ks.length ? '<tr><th>类型</th><th>次数</th><th>15分同向</th><th>60分同向</th><th>60分平均</th></tr>' + ks.map(k => {
+    setHTML('al-st', ks.length ? tableHead('类型','次数','15分同向','60分同向','60分平均') + ks.map(k => {
       const s = ST[k], r = (h, n) => n ? Math.round(h / n * 100) + '%<span class="mu"> /' + n + '</span>' : '—';
       if (!s.d) return '<tr><td>' + (ALN[k] || k) + '</td><td>' + s.n + '</td><td colspan="3" class="mu">不带方向，不算命中率</td></tr>';
       const av = s.n60 ? s.sum60 / s.n60 : NaN, hc = (h, n) => n >= 10 ? (h / n >= 0.6 ? 'up' : h / n <= 0.4 ? 'dn' : '') : 'mu';
@@ -4841,7 +5067,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     if (on('smart') && R.smChip) ch.push(R.smChip);
     if (on('div') && lastD && t - lastD.t < 3600e3) ch.push(chip('背离', hm(lastD.t) + ' ' + lastD.kind + lastD.typ.slice(0, 1), 'warn'));
     if (!ch.length) ch.push('<span class="chip mu">顶部摘要的各项都关掉了，可在「模块」菜单里打开</span>');
-    setHTML($('chips'), ch.join(''));
+    setHTML('chips', ch.join(''));
     S.R = R;
   }
 
@@ -4853,28 +5079,28 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       const p = w.last; if (p.szi > 0) L += p.szi; else Sh -= p.szi;
       if (p.liq > 0 && px > 0) { if (p.szi < 0 && p.liq > px && (!up || p.liq < up.p.liq)) up = { w, p }; if (p.szi > 0 && p.liq < px && (!dn || p.liq > dn.p.liq)) dn = { w, p }; }
     }
-    setText($('wh-h'), '提醒 '+ws_.filter(w=>watchOn(w.a)).length+'/'+ws_.length+' · BTC 计入 '+active.length);
+    setText('wh-h', '提醒 '+ws_.filter(w=>watchOn(w.a)).length+'/'+ws_.length+' · BTC 计入 '+active.length);
     let chipH = '';
     if (!ws_.length) {
       verdict('wh', Object.keys(S.wh).some(isBlocked)||CFG.pins.some(p=>isBlocked(p.a))?'跟踪的地址均已拉黑':'还没有跟踪地址');
-      setText($('wh-s'), 'HL 上单笔主动成交 ≥ 50 万美元、且持有 ≥ 100 万美元 BTC 仓位的地址会自动加入；也可以手动添加，或点"扫描排行榜"。');
+      setText('wh-s', 'HL 上单笔主动成交 ≥ 50 万美元、且持有 ≥ 100 万美元 BTC 仓位的地址会自动加入；也可以手动添加，或点"扫描排行榜"。');
     }
     else {
-      const net = L - Sh; verdict('wh', '有 BTC 仓位 ' + pos.length + ' 个：多 ' + num(L, 0) + ' / 空 ' + num(Sh, 0) + ' BTC，' + (Math.abs(net) < 1 ? '多空相当' : (net > 0 ? '净多 ' : '净空 ') + num(Math.abs(net), 0) + ' BTC'), (Math.abs(net) < 1 ? 'mu' : net > 0 ? 'up' : 'dn'));
-      if(!active.length)setText($('wh-v'), '暂时没有可汇总的最新 BTC 仓位');
+      const net = L - Sh; verdict('wh', '有 BTC 仓位 ' + pos.length + ' 个：多 ' + num(L, 0) + ' / 空 ' + num(Sh, 0) + ' BTC，' + (netBTC(net)), (netColor(net)));
+      if(!active.length)setText('wh-v', '暂时没有可汇总的最新 BTC 仓位');
       const lq = x => num(x.p.liq, 0) + '（' + (x.p.szi > 0 ? '多' : '空') + ' ' + usd(x.p.ntl, false) + '，距 ' + pct((x.p.liq / px - 1) * 100, 1) + '）';
-      setText($('wh-s'), up || dn ? '最近的大户强平价：' + [up ? '上方 ' + lq(up) : '', dn ? '下方 ' + lq(dn) : ''].filter(Boolean).join(' · ') : '跟踪地址里暂时没有能算出强平价的仓位');
-      if (pos.length) chipH = chip('HL大户', Math.abs(net) < 1 ? '多空相当' : (net > 0 ? '净多 ' : '净空 ') + num(Math.abs(net), 0) + ' BTC', Math.abs(net) < 1 ? 'mu' : net > 0 ? 'up' : 'dn', '跟踪地址的 BTC 仓位合计');
+      setText('wh-s', up || dn ? '最近的大户强平价：' + [up ? '上方 ' + lq(up) : '', dn ? '下方 ' + lq(dn) : ''].filter(Boolean).join(' · ') : '跟踪地址里暂时没有能算出强平价的仓位');
+      if (pos.length) chipH = chip('HL大户', netBTC(net), netColor(net), '跟踪地址的 BTC 仓位合计');
     }
     const nm=w=>watchCell(w);
     const rows = pos.map(w => {
       const p = w.last;
-      return '<tr><td>' + nm(w) + '</td><td class="' + (p.szi > 0 ? 'up' : 'dn') + '" title="开仓价 ' + num(p.entry, 1) + (isFinite(p.lev) ? '，杠杆 ' + p.lev + 'x' : '') + (isFinite(p.acct) ? '，账户 ' + usd(p.acct, false) : '') + '">' + (p.szi > 0 ? '多 ' : '空 ') + num(Math.abs(p.szi), Math.abs(p.szi) < 10 ? 2 : 0) + ' · ' + usd(p.ntl, false) + '</td><td>' +
+      return '<tr><td>' + nm(w) + '</td><td class="' + (p.szi > 0 ? 'up' : 'dn') + '" title="开仓价 ' + num(p.entry, 1) + (isFinite(p.lev) ? '，杠杆 ' + p.lev + 'x' : '') + (isFinite(p.acct) ? '，账户 ' + usd(p.acct, false) : '') + '">' + sideSize(p) + ' · ' + usd(p.ntl, false) + '</td><td>' +
         (p.liq > 0 && px > 0 ? num(p.liq, 0) + ' <span class="mu">' + pct((p.liq / px - 1) * 100, 1) + '</span>' : '<span class="mu">—</span>') + '</td><td class="' + cls(p.upnl) + '">' + usd(p.upnl) + '</td><td><button class="x" data-rm="' + w.a + '" title="不再跟踪">×</button></td></tr>';
     })
       .concat(rest.map(w => '<tr><td>' + nm(w) + '</td><td class="mu">' + (coinOff(w.a)?'已隐藏':w.failed?'更新失败':w.last?(whFresh(w.last)?'没有 BTC 仓位':'已过期'):'查询中…') + '</td><td></td><td></td><td><button class="x" data-rm="' + w.a + '" title="不再跟踪">×</button></td></tr>'));
-    setHTML($('wh-t'), rows.length ? '<tr><th>地址</th><th>BTC · 价值(美元)</th><th>强平 · 距离</th><th>浮盈亏</th><th></th></tr>' + rows.join('') : '');
-    setHTML($('wh-e'), S.whEv.filter(e=>S.wh[e.a]&&whAllowed(e.a)).slice(0, 5).map(e => { const w = S.wh[e.a]; return '<div class="ev"><span class="mu">' + hms(e.t) + '</span> <a href="' + exp(e.a) + '" target="_blank" rel="noopener">' + esc(whName(w)) + '</a>' + cpBtn(e.a) + ' <span class="' + (e.buy ? 'up' : 'dn') + '">' + esc(e.txt) + '</span></div>'; }).join(''));
+    setHTML('wh-t', rows.length ? tableHead('地址','BTC · 价值(美元)','强平 · 距离','浮盈亏','') + rows.join('') : '');
+    setHTML('wh-e', S.whEv.filter(e=>S.wh[e.a]&&whAllowed(e.a)).slice(0, 5).map(e => { const w = S.wh[e.a]; return '<div class="ev"><span class="mu">' + hms(e.t) + '</span> <a href="' + exp(e.a) + '" target="_blank" rel="noopener">' + esc(whName(w)) + '</a>' + cpBtn(e.a) + ' <span class="' + (e.buy ? 'up' : 'dn') + '">' + esc(e.txt) + '</span></div>'; }).join(''));
     if(inView('whale'))syncWatch();
     return chipH;
   }
@@ -4883,11 +5109,6 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   const CARD = {};['oi', 'mtf', 'cvd', 'lev', 'prem', 'liq', 'big', 'whale', 'trader', 'signal', 'ls', 'alert', 'smart', 'etf'].forEach(k => CARD[k] = $('k-' + k));
   // 两页的 CVD 共用同一份行情、市场选择、视野和累计结果。
   const VIEWS = { main: ['mtf', 'oi', 'cvd', 'lev', 'prem', 'etf', 'liq', 'big', 'ls', 'alert'], flow: ['cvd'], trader: ['trader', 'signal'], whale: ['smart', 'whale'] };
-  const VLAYOUT = {
-    flow: { 1: [['cvd']] },
-    trader: { 1: [['trader', 'signal']], 2: [['trader'], ['signal']], 3: [['trader'], ['signal']] },
-    whale: { 1: [['smart', 'whale']], 2: [['smart'], ['whale']], 3: [['smart'], ['whale']] }
-  };
   const VTITLE = { main: 'BTC 资金流', flow: 'BTC 订单流', trader: 'BTC 交易员', whale: 'BTC 巨鲸' };
   // 每个标签页各列的宽度比例（巨鲸页左边的聪明巨鲸占三分之二）
   const VFLEX = { whale: [2, 1] };
@@ -4919,7 +5140,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       const cols=saved.map(col=>col.filter(k=>keys.includes(k))),flat=cols.flat();
       if(new Set(flat).size===flat.length){ for(const k of keys) if(!flat.includes(k)) cols.reduce((a,b)=>b.length<a.length?b:a).push(k); return cols; }
     }
-    if(VLAYOUT[panels.view]) return VLAYOUT[panels.view][n].map(col=>col.slice());
+    if(panels.view!=='main') return n===1?[keys.slice()]:keys.map(k=>[k]);
     const compact={
       1:[['mtf','cvd','alert','etf','oi','lev','prem','liq','big','ls']],
       2:[['mtf','alert','oi','ls'],['cvd','etf','lev','liq','big','prem']],
@@ -5001,8 +5222,8 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   addEventListener('hashchange',()=>{const v=location.hash.slice(1)||'main'; if(VIEWS[v]) switchView(v);});
   $('halfwin').onclick=()=>{const hh=Math.round(screen.availHeight/2),ww=Math.min(screen.availWidth,outerWidth);
     const pop=window.open(location.href,'btcflowhalf','popup=yes,resizable=yes,width='+ww+',height='+Math.max(280,hh-68)+',left='+screenX+',top='+(screen.availTop||0));if(pop)pop.focus();};
-  $('modp').addEventListener('click',e=>{if(e.target.id==='resetorder'){panels.layouts={};savePanels();layout(true);}});
-  $('tg-b').addEventListener('click',e=>{const s=e.target.closest('summary[data-person]');if(!s)return;e.preventDefault();
+  listen('modp','click',e=>{if(e.target.id==='resetorder'){panels.layouts={};savePanels();layout(true);}});
+  listen('tg-b','click',e=>{const s=e.target.closest('summary[data-person]');if(!s)return;e.preventDefault();
     const el=s.parentNode, k=s.dataset.person;el.open=!el.open;panels.people=panels.people.filter(x=>x!==k);if(el.open)panels.people.push(k);savePanels();});
   addEventListener('resize',()=>{clearTimeout(layout.t);layout.t=setTimeout(()=>{layout();charts();},150);});
 
@@ -5086,7 +5307,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       if (o.cgl && typeof o.cgl === 'object') for (const k in CGL) { const a = srt((Array.isArray(o.cgl[k])?o.cgl[k]:[]).filter(x=>Array.isArray(x)&&x[0]>=N()-40*H1&&x[0]<=N()&&x[1]>=0&&x[2]>=0)); if (a.length) CGL[k] = a; }
       S.pxH = srt(f(o.pxH)); for (const k in REG) S.rgH[k] = srt(f((o.rgH && o.rgH[k]) || (k === 'us' ? o.cbH : k === 'kr' ? o.krH : null))); S.bsH = srt(f(o.bsH)); S.liq = srt(f(o.liq));
       const g = a => Array.isArray(a) ? a.filter(x => x && x.t >= c) : []; S.big = g(o.big); S.div = g(o.div); S.whEv = g(o.whEv);
-      if (o.wh && typeof o.wh === 'object') for (const a in o.wh) { const w = o.wh[a]; if (w && /^0x[0-9a-f]{40}$/.test(a) && w.a === a) S.wh[a]={...w,busy:false}; }
+      if (o.wh && typeof o.wh === 'object') for (const a in o.wh) { const w = o.wh[a]; if (w && addrOK(a) && w.a === a) S.wh[a]={...w,busy:false}; }
       if (Array.isArray(o.trEv)) Q.ev = o.trEv.filter(e => e && e.t >= N() - 7 * D1 && typeof e.txt === 'string');
       S.liqK = new Set(S.liq.map(liqKey));
     } catch (e) { }
@@ -5094,7 +5315,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
 
   // ---------- 控件 ----------
   $('win').value = String(W);
-  $('win').addEventListener('change', e => { W = CFG.W = +e.target.value; saveCfg(); S.ast.qh = []; S.ast.qDir = null; S.divOn = {}; S.anOI = oiAnom(); render(); renderMTF(); charts(); });
+  listen('win','change', e => { W = CFG.W = +e.target.value; saveCfg(); S.ast.qh = []; S.ast.qDir = null; S.divOn = {}; S.anOI = oiAnom(); render(); renderMTF(); charts(); });
   // 通用选择框保存原有值类型，仅清除受该设置影响的卡片缓存。
   for (const [id,key,card] of [
     ['big','BIG'], ['lqwin','liqWin'], ['etfper','etfPer','etf'],
@@ -5110,14 +5331,15 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     });
   }
   const sndUI = () => { const b = $('snd'); b.textContent = CFG.sound ? '🔔 声音开' : '🔇 声音关'; b.className = CFG.sound ? 'on' : ''; };
-  $('snd').addEventListener('click', () => { CFG.sound = !CFG.sound; saveCfg(); sndUI(); if (CFG.sound) beep('mid'); render(); });
+  listen('snd','click', () => { CFG.sound = !CFG.sound; saveCfg(); sndUI(); if (CFG.sound) beep('mid'); render(); });
   {
     const v = $('vol'), vv = $('volv'), show = () => { vv.textContent = CFG.vol + '%'; }; v.value = CFG.vol; show();
     v.addEventListener('input', () => { CFG.vol = +v.value; show(); });
     v.addEventListener('change', () => { CFG.vol = +v.value; saveCfg(); show(); if (CFG.sound) beep('mid'); });
   }
   // 模块显示/隐藏：顶部「模块」菜单 + 每个卡片右上角的 ×，都保存在本地
-  function setHidden(k, hide) { const h = new Set(CFG.hidden); if (hide) h.add(k); else h.delete(k); CFG.hidden = ['chips'].concat(MODS.map(m => m[0])).filter(x => h.has(x)); saveCfg(); modUI(); layout(true); TV.sig = TV.tr = ''; render(); renderMTF(); }
+  function refreshModules() { saveCfg(); modUI(); layout(true); TV.sig = TV.tr = ''; render(); renderMTF(); }
+  function setHidden(k, hide) { const h = new Set(CFG.hidden); if (hide) h.add(k); else h.delete(k); CFG.hidden = ['chips'].concat(MODS.map(m => m[0])).filter(x => h.has(x)); refreshModules(); }
   function modUI() {
     const n = CFG.hidden.length + CFG.chipOff.length, offAll = CFG.hidden.includes('chips');
     $('modb').textContent = n ? '模块 · 隐藏 ' + n + ' ▾' : '模块 ▾';
@@ -5128,33 +5350,36 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
       '<div class="row"><span>勾选 = 显示；保存在这台电脑上</span><button id="resetorder">恢复排序</button><button id="modall">全部显示</button></div>';
   }
   modUI();
-  $('modb').addEventListener('click', e => { e.stopPropagation(); const p = $('modp'); p.hidden = !p.hidden; $('modb').setAttribute('aria-expanded', String(!p.hidden)); });
-  $('modp').addEventListener('click', e => e.stopPropagation());
-  $('modp').addEventListener('change', e => {
+  listen('modb','click', e => { e.stopPropagation(); const p = $('modp'); p.hidden = !p.hidden; $('modb').setAttribute('aria-expanded', String(!p.hidden)); });
+  listen('modp','click', e => e.stopPropagation());
+  listen('modp','change', e => {
     const d = e.target.dataset || {}; if (d.mod) setHidden(d.mod, !e.target.checked);
     else if (d.chip) { const h = new Set(CFG.chipOff); if (e.target.checked) h.delete(d.chip); else h.add(d.chip); CFG.chipOff = CHIPS.map(c => c[0]).filter(x => h.has(x)); saveCfg(); modUI(); render(); }
     else if (e.target.name === 'updn') { CFG.updn = e.target.value === 'gr' ? 'gr' : 'rg'; saveCfg(); applyUpdn(); TV.sig = TV.tr = ''; render(); renderMTF(); charts(); }
   });
-  $('modp').addEventListener('click', e => { if (e.target.id === 'modall') { CFG.hidden = []; CFG.chipOff = []; saveCfg(); modUI(); layout(true); TV.sig = TV.tr = ''; render(); renderMTF(); } });
-  document.addEventListener('click', () => { if (!$('modp').hidden) { $('modp').hidden = true; $('modb').setAttribute('aria-expanded', 'false'); } });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('modp').hidden) { $('modp').hidden = true; $('modb').setAttribute('aria-expanded', 'false'); } });
+  listen('modp','click', e => { if (e.target.id === 'modall') { CFG.hidden = []; CFG.chipOff = []; refreshModules(); } });
+  function closeModules() {
+    if(!$('modp').hidden) { $('modp').hidden=true; $('modb').setAttribute('aria-expanded','false'); }
+  }
+  document.addEventListener('click',closeModules);
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModules(); });
   for (const [k, nm] of MODS) {
     const c = CARD[k]; if (!c) continue; const b = document.createElement('button'); b.className = 'hid'; b.textContent = '×';
     b.title = '隐藏「' + nm + '」（点顶部「模块」可以恢复）'; b.setAttribute('aria-label', '隐藏' + nm); b.addEventListener('click', () => setHidden(k, true)); c.querySelector('h3').appendChild(b);
   }
   addEventListener('pointerdown', () => { if (actx && actx.state === 'suspended') actx.resume(); }, { passive: true });
   document.querySelectorAll('[data-al]').forEach(el => { const k = el.dataset.al; el.checked = !!CFG.al[k]; el.addEventListener('change', () => { CFG.al[k] = el.checked; saveCfg(); }); });
-  $('lv').value = CFG.levels; $('lv').addEventListener('change', e => { CFG.levels = e.target.value; saveCfg(); });
+  $('lv').value = CFG.levels; listen('lv','change', e => { CFG.levels = e.target.value; saveCfg(); });
   function addWh() {
     const parts = $('wh-in').value.trim().split(/\s+/), a = (parts[0] || '').toLowerCase(), n = parts.slice(1).join(' ').slice(0, 16);
-    if (!/^0x[0-9a-f]{40}$/.test(a)) { $('wh-in').value = ''; $('wh-in').placeholder = '地址格式不对：应为 0x 开头的 42 位'; return; }
+    if (!addrOK(a)) { $('wh-in').value = ''; $('wh-in').placeholder = '地址格式不对：应为 0x 开头的 42 位'; return; }
     if(guardWallet(a))return;
     CFG.pins = CFG.pins.filter(p => p.a !== a).concat([{ a, n }]); saveCfg(); whAdd(a, 'pin'); const w = S.wh[a]; if (w) { w.pin = true; w.n = n || w.n; }
     if(n)editWatch(a).name=n;editWatch(a).off=false;saveWatch(false);
     $('wh-in').value = ''; $('wh-in').placeholder = '添加地址：0x…  备注'; whPollOne(w); render();
   }
-  $('wh-add').addEventListener('click', addWh); $('wh-in').addEventListener('keydown', e => { if (e.key === 'Enter') addWh(); });
-  $('wh-scan').addEventListener('click', whScan); $('al-exp').addEventListener('click', alExport);
+  listen('wh-add','click', addWh); listen('wh-in','keydown', e => { if (e.key === 'Enter') addWh(); });
+  listen('wh-scan','click', whScan); listen('al-exp','click', alExport);
   // CVD（对齐 CoinGlass）
   {
     const toggleCommon=()=>{
@@ -5197,24 +5422,29 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
           const t=d.bars[i].t;rows.push([stamp(t),d.iv,t+CGI[d.iv]<=N()?'是':'否',cgName(m),pair,p.b[i].toFixed(4),p.s[i].toFixed(4),(p.b[i]-p.s[i]).toFixed(4),cv[i].toFixed(4),base]);
         }
       }
-      const csv=rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n');
-      const link=document.createElement('a');link.download='BTC_CVD_'+CGIN[d.iv]+'_'+stamp(d.bars[d.i0].t).replace(/[-: ]/g,'')+'.csv';
-      link.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
-      link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1500);
+      exportCSV('BTC_CVD_'+CGIN[d.iv]+'_'+stamp(d.bars[d.i0].t).replace(/[-: ]/g,''),rows,1500);
     };
     $('fee-est').checked=true;
     $('fee-est').onchange=e=>{DESK.hideEst=!e.target.checked;cgRender(true);};
-    $('cg-mkp').addEventListener('input',e=>{if(e.target.id==='mk-search')filterMarkets();});
+    listen('cg-mkp','input',e=>{if(e.target.id==='mk-search')filterMarkets();});
     $('cg-closed').onchange=e=>{CG.closed=e.target.checked;CG.hx=null;cgPoll();cgRender(true);};
     $('cg-overview').onclick=()=>{if(CG.cur?.stack)$('cg-detail').click();};
-    const seg = (id, k, after) => $(id).addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (!b) return; if(k==='cgIv'&&CG.common){CG.common=false;CG.view=null;}else if(CFG[k]===b.dataset.v)return; CFG[k] = b.dataset.v; saveCfg(); if (after) after(); cgRender(true); });
-    seg('cg-iv', 'cgIv', () => { CG.view = null; CG.cur = null; CG.hx = null; cgLoad(CFG.cgIv);cgPoll();deskLoad(); }); seg('cg-show', 'cgShow'); seg('cg-scale', 'cgScale');
+    for(const [k,id] of Object.entries(segments)) $(id).addEventListener('click',e=>{
+      const b=e.target.closest('button[data-v]');
+      if(!b) return;
+      const iv=k==='cgIv';
+      if(iv&&CG.common) CG.common=false;
+      else if(CFG[k]===b.dataset.v) return;
+      CFG[k]=b.dataset.v; saveCfg();
+      if(iv) { CG.view=CG.cur=CG.hx=null; cgLoad(CFG.cgIv); cgPoll(); deskLoad(); }
+      cgRender(true);
+    });
     for (const [id, k] of [['bn-only','bnOnly'],['cg-byex', 'cgByEx'], ['cg-div', 'cgDiv'], ['cg-dl', 'cgDl']]) $(id).addEventListener('change', e => { CFG[k] = e.target.checked; saveCfg(); cgRender(true); });
-    $('cg-anc').addEventListener('change', e => { CG.common=false;CFG.cgAnc = e.target.value; saveCfg(); cgRender(true); });
-    $('cg-reset').addEventListener('click', () => { if(CG.common){toggleCommon();return;}CG.view = null; cgRender(true); });
+    listen('cg-anc','change', e => { CG.common=false;CFG.cgAnc = e.target.value; saveCfg(); cgRender(true); });
+    listen('cg-reset','click', () => { if(CG.common){toggleCommon();return;}CG.view = null; cgRender(true); });
     const close = () => { if (!$('cg-mkp').hidden) { if($('mk-search'))$('mk-search').value='';$('cg-mkp').hidden = true; $('cg-mkb').setAttribute('aria-expanded', 'false'); } };
-    $('cg-mkb').addEventListener('click', e => { e.stopPropagation(); const p = $('cg-mkp'); if(!p.hidden){close();return;} p.hidden=false;p.scrollTop=0; $('cg-mkb').setAttribute('aria-expanded', String(!p.hidden)); cgUI(); });
-    $('cg-mkp').addEventListener('click', e => {
+    listen('cg-mkb','click', e => { e.stopPropagation(); const p = $('cg-mkp'); if(!p.hidden){close();return;} p.hidden=false;p.scrollTop=0; $('cg-mkb').setAttribute('aria-expanded', String(!p.hidden)); cgUI(); });
+    listen('cg-mkp','click', e => {
       e.stopPropagation(); const b = e.target.closest('button'); if (!b) return; let st = new Set(CFG.cgMk); const all = cgList.map(m => m.id);
       if (b.dataset.mk) { if (st.has(b.dataset.mk)) st.delete(b.dataset.mk); else st.add(b.dataset.mk); }
       else if (b.dataset.q) { const q = b.dataset.q; st = new Set(q === 'bn' ? ['bn:p','bn:s'] : q === 'all' ? all : q === 'p' ? cgList.filter(m => m.ty === 'p').map(m => m.id) : q === 's' ? cgList.filter(m => m.ty === 's').map(m => m.id) : q === 'def' ? CG_DEF : all.filter(id => !st.has(id))); }
@@ -5253,23 +5483,23 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   }
   // 现货 ETF
   $('etfsrc').value = CFG.etfSrc;
-  $('etfsrc').addEventListener('change', e => { CFG.etfSrc=e.target.value; $('etf-key').value='';saveCfg();etfLoadLocal(); ETF.ver++; render(); etfLoad(true); });
+  listen('etfsrc','change', e => { CFG.etfSrc=e.target.value; $('etf-key').value='';saveCfg();etfLoadLocal(); ETF.ver++; render(); etfLoad(true); });
   const etfKeys = () => { try { localStorage.setItem(ETFKEY, JSON.stringify(ETF.keys)); } catch (e) { } };
-  $('etf-save').addEventListener('click', () => { const v = $('etf-key').value.trim(); if (v) { ETF.keys[CFG.etfSrc === 'cg' ? 'cg' : 'soso'] = v; etfKeys(); } $('etf-key').value = ''; etfLoad(true); });
-  $('etf-key').addEventListener('keydown', e => { if (e.key === 'Enter') $('etf-save').click(); });
-  $('etf-del').addEventListener('click', () => { ETF.keys[CFG.etfSrc === 'cg' ? 'cg' : 'soso'] = ''; etfKeys(); ETF.ver++; render(); });
-  $('etf-imp').addEventListener('click', () => { const n = etfPaste($('etf-paste').value); ETF.note = '导入 ' + n + ' 天'; ETF.err = n ? '' : '没认出表格：要连表头（IBIT、FBTC…）一起复制'; if (n) { ETF.t = N(); ETF.src = 'paste'; $('etf-paste').value = ''; etfSave(); etfAlert(); } ETF.ver++; render(); });
+  listen('etf-save','click', () => { const v = $('etf-key').value.trim(); if (v) { ETF.keys[CFG.etfSrc === 'cg' ? 'cg' : 'soso'] = v; etfKeys(); } $('etf-key').value = ''; etfLoad(true); });
+  listen('etf-key','keydown', e => { if (e.key === 'Enter') $('etf-save').click(); });
+  listen('etf-del','click', () => { ETF.keys[CFG.etfSrc === 'cg' ? 'cg' : 'soso'] = ''; etfKeys(); ETF.ver++; render(); });
+  listen('etf-imp','click', () => { const n = etfPaste($('etf-paste').value); ETF.note = '导入 ' + n + ' 天'; ETF.err = n ? '' : '没认出表格：要连表头（IBIT、FBTC…）一起复制'; if (n) { ETF.t = N(); ETF.src = 'paste'; $('etf-paste').value = ''; etfSave(); etfAlert(); } ETF.ver++; render(); });
   // 聪明巨鲸
   const smAddIn = () => { const v = $('sm-in').value.trim(), m = v.match(/0x[0-9a-fA-F]{40}/); if (!m) { $('sm-in').select(); return; }
     const n = v.replace(m[0], '').trim(); if (smAdd(m[0], n)) { $('sm-in').value = ''; TV.sm = ''; render(); } };
-  $('sm-add').addEventListener('click', smAddIn); $('sm-in').addEventListener('keydown', e => { if (e.key === 'Enter') smAddIn(); });
-  $('sm-scan').addEventListener('click', () => smScan());
-  $('sm-t').addEventListener('click', e => {
+  listen('sm-add','click', smAddIn); listen('sm-in','keydown', e => { if (e.key === 'Enter') smAddIn(); });
+  listen('sm-scan','click', () => smScan());
+  listen('sm-t','click', e => {
     const rm = e.target.closest('[data-rm]'); if (rm) { smRemove(rm.dataset.rm); TV.sm = ''; render(); return; }
     if (e.target.closest('a,button,label,input')) return; const tr = e.target.closest('tr.smr'); if (!tr) return;
     SM.open = SM.open === tr.dataset.a ? '' : tr.dataset.a; TV.sm = ''; render();
   });
-  $('wh-t').addEventListener('click', e => { const a = e.target && e.target.dataset && e.target.dataset.rm; if (!a) return; delete S.wh[a];dropFocus(a); CFG.pins = CFG.pins.filter(p => p.a !== a); saveCfg(); render(); });
+  listen('wh-t','click', e => { const a = e.target && e.target.dataset && e.target.dataset.rm; if (!a) return; delete S.wh[a];dropFocus(a); CFG.pins = CFG.pins.filter(p => p.a !== a); saveCfg(); render(); });
   // 地区溢价的两个下拉框：选同一个地区时两边互换
   {
     const opts = Object.entries(REG).map(([k, r]) => '<option value="' + k + '">' + r.n + ' · ' + r.src + '</option>').join(''), sync = () => { $('rg1').value = CFG.prem[0]; $('rg2').value = CFG.prem[1]; };
@@ -5281,7 +5511,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
     });
     sync();
   }
-  $('clr').addEventListener('click', async () => {
+  listen('clr','click', async () => {
     if (!confirm('清除这台电脑上保存的 25 小时行情数据？设置、提醒记录和手动添加的地址会保留。')) return;
     S.noSave = true; try { localStorage.removeItem('btcflow-v5-market-data-v2'); localStorage.removeItem('btcflow-v5-market-data-v3'); localStorage.removeItem('btcflow-v5-market-tail'); } catch (e) { } if (IDB.db) await idbReq('readwrite', st => st.delete('data')); location.reload();
   });

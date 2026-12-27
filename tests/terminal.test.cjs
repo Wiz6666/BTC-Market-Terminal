@@ -12,7 +12,7 @@ const read = name => {
 
 // Exercise production functions directly, without starting network clients or timers.
 function market() {
-  const names = ('quad idxLE trimA bucket covStart addTrade win agg share srt fillTr median needFor ' +
+  const names = ('quad idxLE trimA tradeBucket bucket continuous covStart addTrade win agg share srt fillTr median needFor ' +
     'flowPrefix flowBaseline flowRank anomalyWindow flowAnom oiCov oiAnom cgKey cgCum dsNum estimateFunding ' +
     'smRevive smRevivePos smThin isPerp sgn smStats atS evalAlerts alStats').split(' ')
   const state = { tr: { a: [], b: [] }, ls0: {}, pxH: [] }
@@ -261,6 +261,99 @@ test('CVD reuse ends on delayed data, bar close, a forced redraw or a different 
   refresh()
   clock.now=66000
   refresh()
+})
+
+test('incremental market bars equal a fresh fold through trims, gaps, late fills and interval changes', () => {
+  const clock={t:1700000000000,live:true}, id='by:p', sessions={}, book={[id]:[]}
+  const names='MIN CGI cgStart idxLE trimA tradeBucket continuous liveRun liveBars cgT cgCov cgLiveBars'
+  const {cgT,cgLiveBars,cgStart,trimA,CGI,B}=Function('CGL','clock','marketSessions',[
+    'const N=()=>clock.t,cgM=()=>({extra:true}),isStreaming=()=>clock.live;',
+    ...names.split(' ').map(read),'return {cgT,cgLiveBars,cgStart,trimA,CGI,B}'
+  ].join('\n'))(book,clock,sessions)
+  const rnd=random(746)
+  function check(iv) {
+    const {m,cs,last,has}=cgLiveBars(id,iv), expected=new Map()
+    let start=Infinity,end=-Infinity
+    for(const [t,b,s] of book[id]){
+      if(t>end+B)start=t
+      end=t
+      const k=cgStart(t,iv),[x,y]=expected.get(k)||[0,0]
+      expected.set(k,[x+b,y+s])
+    }
+    assert.deepEqual(m,expected)
+    start=Math.max(start,sessions[id]?.start||0)
+    assert.equal(cs,start)
+    assert.equal(last,end)
+    for(const t of expected.keys()){
+      const close=t+CGI[iv]
+      assert.equal(has(t),start<t&&Math.min(close,clock.t)<=end+B+2000&&(close<=clock.t||clock.live))
+    }
+  }
+  check('1m')
+  for(const iv of Object.keys(CGI)){
+    for(let i=0;i<100;i++){
+      clock.t+=i===21?4*B:3000
+      clock.live=i%5!==0
+      cgT(id,clock.t,rnd(100000)/37,i%3===0)
+      check(iv)
+      if(i===22||i===69)cgT(id,clock.t-2*B,123.456,true)
+      if(i===44)book[id]=book[id].map(x=>x.slice())
+      if(i===61)sessions[id]={start:clock.t}
+      if(i%4===0)trimA(book[id],clock.t-100*B)
+      check(iv)
+    }
+  }
+  trimA(book[id],clock.t+B)
+  check('1w')
+  cgT(id,clock.t,7,false)
+  check('1w')
+})
+
+test('exchange callbacks preserve BTC, dollar face values, CVD eligibility and liquidation side', () => {
+  const feeds={}, fills=[], cvd=[], liqs=[], t=1700000000000
+  const S={oi:{},mk:{},ix:{},fr:{},feeds:{},rest:{}}
+  const ws=(id,url,open,receive)=>{feeds[id]=receive}
+  Function('ws','S','trade','cgT','addLiq',[
+    'const WSH={},rgSync=()=>{},N=()=>1700000000000,setOI=(id,x)=>S.oi[id]=x;',
+    ...['recordFill','subscribe','updateDollar','start'].map(read),'start()'
+  ].join('\n'))(ws,S,(...x)=>fills.push(x),(...x)=>cvd.push(x),(...x)=>liqs.push(x))
+  const price=66234.56, q=2.51, data=[{p:String(price),v:String(q),T:t,i:'x',S:'Buy'}]
+  feeds.by({topic:'tickers.BTCUSDT',data:{openInterest:'30',markPrice:'65000'}})
+  assert.equal(S.oi.by,15)
+  feeds.by({topic:'tickers.BTCUSDT',data:{singleOpenInterest:'19'}})
+  assert.equal(S.oi.by,19)
+  assert.equal(S.mk.by,65000)
+  feeds.byi({topic:'publicTrade.BTCUSD',data})
+  feeds.bys({topic:'publicTrade.BTCUSDC',data})
+  feeds.by({topic:'publicTrade.BTCUSDT',data})
+  feeds.byi({topic:'allLiquidation.BTCUSD',data})
+  for(const instId of ['BTC-USDT-SWAP','BTC-USD-SWAP','BTC-USDT','BTC-USDC']){
+    feeds.okx({arg:{channel:'trades',instId},data:[{ts:t,px:price,sz:q,side:'sell',tradeId:'23'}]})
+  }
+  feeds.bnc({data:{e:'aggTrade',a:15,p:price,q,T:t,m:true}})
+  assert.deepEqual(fills.map(([v,,px,qty,buy])=>[v,px,qty,buy]),[
+    ['by',price,q/price,true],['bys',price,q,true],['by',price,q,true],
+    ['okx',price,q*.01,false],['okx',price,q*100/price,false],
+    ['okxs',price,q,false],['okxs',price,q,false],['bn',price,q*100/price,false]
+  ])
+  assert.deepEqual(cvd,[['by:p',t,q,true],['by:p',t,price*q,true],
+    ['okx:p',t,price*q*.01,false],['okx:p',t,q*100,false],['okx:s',t,price*q,false]])
+  assert.deepEqual(liqs,[[t,true,q,'Bybit',price]])
+})
+
+test('CSV exports preserve quoting, nulls, embedded line breaks and the UTF-8 marker', () => {
+  const csv=Function(read('csv')+'\nreturn csv')()
+  assert.equal(csv([['BTC,USD','a"b',null],[0,'换\n行',false]]),
+    '\ufeff"BTC,USD","a""b",""\r\n"0","换\n行","false"')
+})
+
+test('minute labels match Shanghai time through eviction, out-of-order updates and midnight', () => {
+  const {hm,hms}=Function(['MIN','clockFormat','hms','minuteLabels','hm'].map(read).join('\n')+
+    '\nreturn {hm,hms}')()
+  const t=Date.UTC(2026,11,26,16)
+  for(let i=600;i>=-10;i--){
+    for(const at of [t+i*60000,t+i*60000+59999])assert.equal(hm(at),hms(at).slice(0,5))
+  }
 })
 
 test('CVD starts, UTC day and Monday resets, no values beyond right edge', () => {
