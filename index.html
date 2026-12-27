@@ -3065,8 +3065,6 @@
         if (HOLD && HOLD.contains(el)) { PEND.set(el, () => setText(el, s)); return; }
         if(el.textContent!==s){el.textContent=s;delete el._html;}
       }
-      // 写法：domH(元素).v = 新 HTML；domT(元素).v = 新文字
-      const domH = el => ({ set v(h) { setHTML(el, h); } }), domT = el => ({ set v(x) { setText(el, x); } });
       const BADIMG = new Set();
       const MIN = 60e3, H1 = 3600e3, H4 = 4 * H1, D1 = 24 * H1, RET = 25 * H1, B = 10000, MAXW = 20;
       const TFS = [300, 900, 3600, 14400, 86400];
@@ -3074,11 +3072,6 @@
       const TFL = { 300: '5分钟', 900: '15分钟', 3600: '1小时', 14400: '4小时', 86400: '1日' };
       const PERP = ['bn', 'by', 'okx', 'bg', 'hl', 'dr'], SPOT = ['spot', 'cb', 'up', 'okxs', 'bys', 'bgs'], ALLV = PERP.concat(SPOT);
       const VN = { bn: '币安', by: 'Bybit', okx: 'OKX', bg: 'Bitget', hl: 'Hyperliquid', dr: 'Deribit', spot: '币安现货', cb: 'Coinbase', up: 'Upbit', okxs: 'OKX现货', bys: 'Bybit现货', bgs: 'Bitget现货' };
-      // 每个场所计入了哪些交易对（表格悬停时显示）
-      const VPAIRS = {
-        bn: 'BTCUSDT、BTCUSDC 永续 + 币本位 BTCUSD', by: 'BTCUSDT 永续 + 币本位 BTCUSD', okx: 'BTC-USDT 永续 + 币本位 BTC-USD', bg: 'BTCUSDT 永续', hl: 'BTC 永续', dr: 'BTC-PERPETUAL',
-        spot: 'BTC/USDT、BTC/FDUSD、BTC/USDC', cb: 'BTC-USD', up: 'KRW-BTC', okxs: 'BTC-USDT、BTC-USDC', bys: 'BTCUSDT、BTCUSDC', bgs: 'BTCUSDT'
-      };
       const FEEDS = [['bn', '币安合约'], ['spot', '币安现货'], ['cb', 'Coinbase'], ['up', 'Upbit'], ['by', 'Bybit'], ['okx', 'OKX'], ['bg', 'Bitget'], ['hl', 'HL'], ['dr', 'Deribit'], ['okxs', 'OKX现货'], ['bys', 'Bybit现货'], ['bgs', 'Bitget现货']];
       const QN = { NL: '新多进场', SC: '空头回补', NS: '新空进场', LD: '多头去杠杆', F0: '持仓基本不变', 'F+': '价平·持仓增', 'F-': '价平·持仓降' };
       const QS = { NL: '新多', SC: '回补', NS: '新空', LD: '去杠杆', F0: '不变', 'F+': '价平增', 'F-': '价平降' };
@@ -3131,10 +3124,6 @@
         K = { up: g('--up'), dn: g('--dn'), perp: g('--perp'), spot: g('--spot'), cyan: g('--cyan'), vio: g('--violet'), warn: g('--warn'), bg: g('--bg'), grid: g('--grid-v'), rule: g('--rule'), rule2: g('--rule-hi'), faint: g('--faint'), mute: g('--mute') };
       }
       applyUpdn();
-      // 拆分现货画哪几家、各用什么颜色
-      const SPLITV = [['spot', 'spot'], ['cb', 'cyan'], ['up', 'vio']];
-      const sname = v => ({ spot: '币安', cb: S.cbMode === 'kraken' ? 'Kraken' : 'CB', up: 'Upbit' })[v] || vn(v);
-
       // ---------- 格式化 ----------
       const wl = () => TFL[W];
       const pct = (x, d = 2) => x == null || !isFinite(x) ? '—' : (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(d) + '%';
@@ -3157,23 +3146,44 @@
       const p2 = x => String(x).padStart(2, '0');
       const cd = ms => { const s = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? d + '天' + h + '时' : h ? h + '时' + m + '分' : p2(m) + ':' + p2(s % 60); };
       const mdhm=t=>Number.isFinite(+t)&&+t>0?new Date(+t+8*H1).toISOString().slice(5,16).replace('T',' '):'—';
-      const dur = ms => { const m = Math.round(ms / MIN); return m < 60 ? m + '分' : Math.floor(m / 60) + '时' + (m % 60 ? (m % 60) + '分' : ''); };
-      const uniq = a => [...new Set(a)];
       const span2 = ms => ms >= H1 ? (ms / H1).toFixed(ms % H1 ? 1 : 0) + ' 小时' : Math.round(ms / MIN) + ' 分钟';
 
       // ---------- 数据存储：10 秒一桶，保留 25 小时 ----------
       function idxLE(a, t) { let lo = 0, hi = a.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (a[m][0] <= t) { r = m; lo = m + 1; } else hi = m - 1; } return r; }
       function trimA(a, c) { let i = 0; while (i < a.length && a[i][0] < c) i++; if (i) a.splice(0, i); }
-      function bucket(v, t) { const k = Math.floor(t / B) * B, a = S.tr[v], l = a[a.length - 1]; if(l&&l[0]===k)return l; if(l&&l[0]>k){const i=idxLE(a,k);if(i>=0&&a[i][0]===k)return a[i];const old=[k,0,0];a.splice(i+1,0,old);return old;} const n = [k, 0, 0]; a.push(n); if (S.ls0[v] === undefined) S.ls0[v] = k; return n; }
+      // 同一数组只会尾部追加、头部裁剪或插入迟到的成交桶。
+      const liveRun = new WeakMap(), flowHistory = new Map();
+      let flowClosedBefore = 0;
+      function bucket(v, t) {
+        const k = Math.floor(t / B) * B, a = S.tr[v], l = a[a.length - 1];
+        // 已结算的桶发生变化时，所有受影响的前缀和及分位数都要重算。
+        if (k < flowClosedBefore) { flowHistory.clear(); flowClosedBefore = 0; }
+        if (l && l[0] === k) return l;
+        if (l && l[0] > k) {
+          const i = idxLE(a, k);
+          if (i >= 0 && a[i][0] === k) return a[i];
+          const old = [k, 0, 0]; a.splice(i + 1, 0, old); liveRun.delete(a); return old;
+        }
+        const n = [k, 0, 0]; a.push(n); if (S.ls0[v] === undefined) S.ls0[v] = k; return n;
+      }
       function live(v) { const f = S.feeds[v]; return !!(f && f.ok && N() - f.last < 30000); }
       const CS = { s: 0, m: {} };
       function covStart(v, tEnd) {
         if (!tEnd) { const s = Math.floor(N() / 1000); if (CS.s !== s) { CS.s = s; CS.m = {}; } if (v in CS.m) return CS.m[v]; }
         const a = S.tr[v], e = tEnd || N(); let i = tEnd ? idxLE(a, e) : a.length - 1, r = Infinity;
-        if (i >= 0 && e - a[i][0] <= 30000) { r = a[i][0]; for (i--; i >= 0; i--) { if (r - a[i][0] > 30000) break; r = a[i][0]; } }
+        if (i >= 0 && e - a[i][0] <= 30000) {
+          // 遇到上次的末桶即可接续之前的连续区间。裁剪后起点不得早于保留的首桶。
+          const prev = !tEnd && liveRun.get(a);
+          for (; i >= 0; i--) {
+            if (r !== Infinity && r - a[i][0] > 30000) break;
+            if (prev && a[i] === prev.last) { r = Math.max(prev.start, a[0][0]); break; }
+            r = a[i][0];
+          }
+          if (!tEnd) liveRun.set(a, { last: a[a.length - 1], start: r });
+        }
         if (!tEnd) CS.m[v] = r; return r;
       }
-      function addTrade(v, px, u, buy, T) {
+      function addTrade(v, u, buy, T) {
         if (!(u > 0) || !isFinite(u)) return; const l = bucket(v, T || N()); if (buy) l[1] += u; else l[2] += u;
       }
       function win(v, w, tEnd) {
@@ -3191,7 +3201,6 @@
         if (!x.use.length) return '还没有数据'; const t = N();
         return '计入：' + x.use.map(vn).join('、') + (x.full ? '' : '（都还不满一个窗口）') + (x.skip.length ? '；未计入（数据不满这个周期）：' + x.skip.map(v => vn(v) + ' ' + span2(t - wv[v].cs)).join('、') : '');
       }
-      function at(h, t) { if (!h.length || h[0][0] > t + 30000) return null; const i = idxLE(h, t); return i >= 0 ? h[i][1] : h[0][1]; }
       function atS(h, x, tol) { const i = idxLE(h, x); return i >= 0 && x - h[i][0] <= tol ? h[i][1] : null; }
       function setOI(k, v) { if (!(v > 0)) return; S.oi[k] = v; const h = S.oiH[k], l = h[h.length - 1]; if (!l || N() - l[0] >= B) h.push([N(), v]); else l[1] = v; }
       const oiLive = v => { const h = S.oiH[v]; return S.oi[v] > 0 && h.length > 0 && N() - h[h.length - 1][0] < 120e3; };
@@ -3246,26 +3255,85 @@
         const p = S.pend[v]; if (p && (p.key !== key || p.buy !== buy)) flush(v);
         const q = S.pend[v]; if (q) { q.usd += u; q.px = px; } else S.pend[v] = { key, buy, usd: u, px, t: T || N(), who };
       }
-      function trade(v, key, px, qty, buy, who, T) { const u = px * qty; if (!(u > 0)) return; if(v==='bn'&&/^(BTCUSDT|r0)/.test(key)&&(T||N())>=(S.pxAt||0)){S.px=px;S.pxAt=T||N();}addTrade(v, px, u, buy, T); if (!isBlocked(who)) bigFeed(v, key, buy, u, px, who, T); }
+      function trade(v, key, px, qty, buy, who, T) { const u = px * qty; if (!(u > 0)) return; if(v==='bn'&&/^(BTCUSDT|r0)/.test(key)&&(T||N())>=(S.pxAt||0)){S.px=px;S.pxAt=T||N();}addTrade(v, u, buy, T); if (!isBlocked(who)) bigFeed(v, key, buy, u, px, who, T); }
 
       // ---------- 异常倍数 ----------
       const needFor = w => Math.max(w * 1500 + 20 * MIN, 6 * w * 1000);
+      // 同一组交易所与连续历史起点共享前缀和。保留原来逐桶、逐场所的浮点加法顺序。
+      function flowPrefix(sub, t0, n) {
+        const key = sub.join(',');
+        let h = flowHistory.get(key);
+        if (!h || h.t0 !== t0 || h.n !== n || h.rows.some(r => r.a !== S.tr[r.v] || r.a[0] !== r.first)) {
+          const P = new Float64Array(n + 1), Q = new Float64Array(n + 1), rows = [];
+          for (const v of sub) {
+            const a = S.tr[v];
+            let i = Math.max(0, idxLE(a, t0));
+            for (; i < a.length; i++) {
+              const x = a[i]; if (x[0] < t0) continue;
+              const j = Math.round((x[0] - t0) / B) + 1;
+              if (j >= n) break;
+              P[j] += x[1] - x[2]; Q[j] += x[1] + x[2];
+            }
+            rows.push({ v, a, first: a[0], i });
+          }
+          for (let j = 1; j < n; j++) { P[j] = P[j - 1] + P[j]; Q[j] = Q[j - 1] + Q[j]; }
+          if (!h && flowHistory.size >= 8) flowHistory.delete(flowHistory.keys().next().value);
+          h = { t0, n, rows, P, Q, stats: new Map() };
+          flowHistory.set(key, h);
+          flowClosedBefore = Math.max(flowClosedBefore, t0 + (n - 1) * B);
+        }
+        // 最末 10 秒桶始终重读，包括迟到或带有未来时间戳的消息。
+        let net = 0, vol = 0;
+        for (const row of h.rows) {
+          for (let i = row.i; i < row.a.length; i++) {
+            const x = row.a[i]; if (Math.round((x[0] - t0) / B) >= n) break;
+            net += x[1] - x[2]; vol += x[1] + x[2];
+          }
+        }
+        h.P[n] = h.P[n - 1] + net; h.Q[n] = h.Q[n - 1] + vol;
+        return h;
+      }
+      // 历史样本至少滞后半个窗口，不含当前桶。同一时间桶内只需重新查找实时值的排名。
+      function flowBaseline(h, ww) {
+        if (h.stats.has(ww)) return h.stats.get(ww);
+        const { P, Q, n } = h, end = n - Math.round(ww / 2);
+        const count = Math.max(0, Math.floor((end - ww) / 6) + 1);
+        const xs = new Float64Array(count), vs = new Float64Array(count);
+        let sorted = true;
+        for (let e = ww, i = 0; e <= end; e += 6, i++) {
+          xs[i] = Math.abs(P[e] - P[e - ww]); vs[i] = Q[e] - Q[e - ww];
+          if (!Number.isFinite(xs[i]) || !Number.isFinite(vs[i])) sorted = false;
+        }
+        const middle = a => {
+          if (!sorted) return median(Array.from(a));
+          a.sort();
+          const m = count >> 1;
+          return count % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+        };
+        const stats = { xs, sorted, md: middle(xs), mv: middle(vs) };
+        h.stats.set(ww, stats);
+        return stats;
+      }
+      function flowRank(xs, sorted, value) {
+        if (!sorted) return xs.filter(x => x < value).length / xs.length;
+        let lo = 0, hi = xs.length;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (xs[m] < value) lo = m + 1; else hi = m; }
+        return lo / xs.length;
+      }
       function flowAnom(list, wv, w) {
         w = w || W; const t = N(), wms = w * 1000, need = needFor(w), cov = {}; if (need > RET - 10 * MIN) return { na: 1 };
         const lv = list.filter(v => (cov[v] = covStart(v)) < Infinity); if (!lv.length) return null;
         const sub = lv.filter(v => cov[v] <= t - need);
         if (!sub.length) return { wait: Math.max(1, Math.ceil((Math.min(...lv.map(v => cov[v])) + need - t) / MIN)) };
         const t0 = Math.floor(Math.max(...sub.map(v => cov[v])) / B) * B, n = Math.floor((t - t0) / B) + 1, ww = Math.round(wms / B);
-        const P = new Float64Array(n + 1), Q = new Float64Array(n + 1), net = new Float64Array(n), vol = new Float64Array(n);
-        for (const v of sub) { const a = S.tr[v]; for (let i = Math.max(0, idxLE(a, t0)); i < a.length; i++) { const x = a[i]; if (x[0] < t0) continue; const j = Math.round((x[0] - t0) / B); if (j < n) { net[j] += x[1] - x[2]; vol[j] += x[1] + x[2]; } } }
-        for (let i = 0; i < n; i++) { P[i + 1] = P[i] + net[i]; Q[i + 1] = Q[i] + vol[i]; }
         if (n < ww) return { wait: 1 };
-        const cur = P[n] - P[n - ww], curV = Q[n] - Q[n - ww], xs = [], vs = [];
-        for (let e = ww; e <= n - Math.round(ww / 2); e += 6) { xs.push(Math.abs(P[e] - P[e - ww])); vs.push(Q[e] - Q[e - ww]); }
+        const h = flowPrefix(sub, t0, n), { P, Q } = h;
+        const cur = P[n] - P[n - ww], curV = Q[n] - Q[n - ww];
+        const { xs, sorted, md, mv } = flowBaseline(h, ww);
         if (xs.length < 20) return { wait: Math.max(1, 20 - xs.length) };
-        const md = median(xs), mv = median(vs); let sv = 0, lv2 = 0; for (const v of lv) { const x = wv[v]; if (!x) continue; lv2 += x.b + x.s; if (sub.includes(v)) sv += x.b + x.s; }
+        let sv = 0, lv2 = 0; for (const v of lv) { const x = wv[v]; if (!x) continue; lv2 += x.b + x.s; if (sub.includes(v)) sv += x.b + x.s; }
         return {
-          cur, score: md > 0 ? Math.abs(cur) / md : NaN, rank: xs.filter(x => x < Math.abs(cur)).length / xs.length, vscore: mv > 0 ? curV / mv : NaN,
+          cur, score: md > 0 ? Math.abs(cur) / md : NaN, rank: flowRank(xs, sorted, Math.abs(cur)), vscore: mv > 0 ? curV / mv : NaN,
           sub, partial: sub.length < lv.length, share: lv2 > 0 ? sv / lv2 : 1, hrs: (t - t0) / 3600e3
         };
       }
@@ -3893,7 +3961,7 @@
         try { const [a, b, c] = await Promise.all(['BTCUSDT', 'BTCFDUSD', 'BTCUSDC'].map(x => T12(SK + x + '&limit=12').catch(() => []))); fillTr('spot', mergeRows(klRows(a).rows, klRows(b).rows, klRows(c).rows)); } catch (e) { }
         await seedBitget([['5m', 300e3]]);
       }
-      async function pollOI(){try{const j=await T6('https://fapi.binance.com/fapi/v1/openInterest?symbol=BTCUSDT'); if(j.symbol==='BTCUSDT'&&+j.openInterest>0&&Math.abs(N()-j.time)<90000){dsSample(DESK.oi,+j.time,+j.openInterest,30000);setOI('bn',+j.openInterest);S.oiAt=+j.time;}}catch{}}
+      async function pollOI(){try{const j=await T6('https://fapi.binance.com/fapi/v1/openInterest?symbol=BTCUSDT'); if(j.symbol==='BTCUSDT'&&+j.openInterest>0&&Math.abs(N()-j.time)<90000){dsSample(DESK.oi,+j.time,+j.openInterest,30000);setOI('bn',+j.openInterest);}}catch{}}
       async function pollLS() {
         try {
           const [g, tp] = await withTO(Promise.all([
@@ -3919,24 +3987,11 @@
 
       // ---------- 判读 ----------
       function quad(p, o) {
-        if (p == null || o == null) return null;
+        if (!Number.isFinite(p) || !Number.isFinite(o)) return null;
         if (Math.abs(o) < 0.1) return ['持仓基本不变：价格变化主要来自现有仓位换手', 'mu', 'F0'];
         if (Math.abs(p) < 0.05) return [o > 0 ? '价平 + 持仓增：多空同时加仓，方向未定' : '价平 + 持仓降：多空同时减仓', 'mu', o > 0 ? 'F+' : 'F-'];
         if (p > 0) return o > 0 ? ['价涨 + 持仓增 = 新多进场', 'up', 'NL'] : ['价涨 + 持仓降 = 空头回补', 'up', 'SC'];
         return o > 0 ? ['价跌 + 持仓增 = 新空进场', 'dn', 'NS'] : ['价跌 + 持仓降 = 多头去杠杆', 'dn', 'LD'];
-      }
-      function cvdV(pf, sp) {
-        const s = x => x > 0.01 ? 1 : x < -0.01 ? -1 : 0; const a = s(pf), b = s(sp);
-        if (!isFinite(pf) && !isFinite(sp)) return ['等待成交数据', 'mu'];
-        if (a === 1 && b === 1) return ['合约和现货都在主动买', 'up'];
-        if (a === -1 && b === -1) return ['合约和现货都在主动卖', 'dn'];
-        if (a === 1 && b === -1) return ['合约在主动买，现货在卖（杠杆盘推动）', 'warn'];
-        if (a === -1 && b === 1) return ['现货在主动买，合约在卖', 'warn'];
-        if (a === 1) return ['合约在主动买，现货没跟（杠杆盘推动）', 'up'];
-        if (b === 1) return ['现货在主动买，合约没跟', 'up'];
-        if (a === -1) return ['合约在主动卖，现货没跟', 'dn'];
-        if (b === -1) return ['现货在主动卖，合约持平', 'dn'];
-        return ['买卖基本均衡', 'mu'];
       }
       function fv(r) {
         if (!isFinite(r)) return ['等待数据', 'mu'];
@@ -4000,7 +4055,7 @@
           const ar = d => '<i class="ar ' + (d > 0 ? 'up">▲' : d < 0 ? 'dn">▼' : 'mu">–') + '</i>';
           return ['合' + ar(a) + '现' + ar(b), a * b < 0 ? 'warn' : '', full];
         };
-        const avg = (x, f, u) => r => { const a = r[x]; return isFinite(a.v) ? [f(a.v) + (a.part ? '·' : ''), cls(a.v), a.part && a.from ? '只有 ' + hm(a.from) + ' 以后的数据' : ''] : ['—', 'mu', '这个周期还没有数据']; };
+        const avg = (x, f) => r => { const a = r[x]; return isFinite(a.v) ? [f(a.v) + (a.part ? '·' : ''), cls(a.v), a.part && a.from ? '只有 ' + hm(a.from) + ' 以后的数据' : ''] : ['—', 'mu', '这个周期还没有数据']; };
         const lq = k => r => {
           const L = r.liq; if (!isFinite(L.from)) return ['—', 'mu', '还没有强平数据']; const v = L[k], o = L[k === 'L' ? 'S' : 'L'];
           return [usd(v, false) + (L.part ? '·' : ''), v > 2 * o && v >= 2e5 ? (k === 'L' ? 'dn' : 'up') : 'mu', (k === 'L' ? '多单' : '空单') + '被强平（Bybit、OKX、Deribit' + (live('bn') && !S.rest.bn ? '、币安' : '') + '）' + (L.part ? '；只有 ' + hm(L.from) + ' 以后的记录' : '')];
@@ -4009,7 +4064,7 @@
           const a = r[k]; if (!a) return ['—', 'mu', '无数据']; if (a.na) return ['—', 'mu', '这个周期历史不够，不计算'];
           if (a.wait || !isFinite(a.score)) return ['—', 'mu', '还需积累']; return [xf(a.score) + '×', a.score >= 3 ? 'warn' : a.score >= 1.5 ? '' : 'mu', anTip(a, '净主动买卖')];
         };
-        domH($('mt-t')).v = '<tr><th>指标</th>' + st.map(r => '<th' + (r.w === W ? ' class="cur"' : '') + '>' + TFN[r.w] + '</th>').join('') + '</tr>' +
+        setHTML($('mt-t'), '<tr><th>指标</th>' + st.map(r => '<th' + (r.w === W ? ' class="cur"' : '') + '>' + TFN[r.w] + '</th>').join('') + '</tr>' +
           row('价格', r => r.pp == null ? ['—', 'mu', '价格历史不够'] : [pct(r.pp), cls(r.pp)]) +
           row('持仓', r => r.oc == null ? ['—', 'mu', '持仓历史不够这个周期'] : [pct(r.oc), cls(r.oc), '计入：' + r.ocUse.map(vn).join('、')], '按币计合约持仓量的变化') +
           row('判断', r => r.q ? [QS[r.q[2]], r.q[1], r.q[0]] : ['—', 'mu', '价格或持仓历史不够'], '价格和持仓组合：新多 / 回补 / 新空 / 去杠杆') +
@@ -4019,9 +4074,9 @@
           row('强平·多单', lq('L')) + row('强平·空单', lq('S')) +
           row('基差', avg('bs', x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1)), '永续相对现货指数的溢价，单位 bp') +
           CFG.prem.map((k, i) => row(REG[k].n + '溢价', avg('p' + (i + 1), x => REG[k].u === 'bp' ? (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1) : (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2) + '%'), REG[k].src + ' 相对币安的溢价均值' + (REG[k].u === 'bp' ? '，单位 bp（0.01%）' : ''))).join('') +
-          row('异常·合约', an('aP'), '净主动买卖额是常态的几倍（和过去同长度时段的中位数比）') + row('异常·现货', an('aS'));
-        domT($('mt-v')).v = M.txt; $('mt-v').className = 'verdict ' + M.c; domT($('mt-s')).v = M.sub;
-        domT($('mt-h')).v = '对比：' + TFN[M.sw] + ' vs ' + TFN[M.lw];
+          row('异常·合约', an('aP'), '净主动买卖额是常态的几倍（和过去同长度时段的中位数比）') + row('异常·现货', an('aS')));
+        setText($('mt-v'), M.txt); $('mt-v').className = 'verdict ' + M.c; setText($('mt-s'), M.sub);
+        setText($('mt-h'), '对比：' + TFN[M.sw] + ' vs ' + TFN[M.lw]);
       }
 
       // ---------- 只在内容变了时才重画的卡片（交易员、信号），免得每秒重建打断滚动和悬停 ----------
@@ -4039,10 +4094,10 @@
         return '<span class="' + (r >= 0.5 ? 'dn' : 'up') + '">' + (r >= 0.5 ? '多 ' + pctL : '空 ' + (100 - pctL)) + '%</span><span class="lqr" title="' + esc('多单 ' + pctL + '% / 空单 ' + (100 - pctL) + '%' + (L > 0 && Sh > 0 ? '，多空比 ' + (L / Sh).toFixed(1) + ' : 1' : '')) + '"><i style="width:' + pctL + '%"></i></span>'; };
       function renderLiq(t) {
         const lc = liqCov(), sel = CFG.liqWin, [nm, bk, nb] = LQW[sel] || LQW[3600];
-        domT($('lq-h')).v = ['by','okx','dr','bn'].filter(k=>live(k)&&!S.rest[k]).map(vn).join(' · ')||'暂无实时连接';
+        setText($('lq-h'), ['by','okx','dr','bn'].filter(k=>live(k)&&!S.rest[k]).map(vn).join(' · ')||'暂无实时连接');
         const wins = [900, 3600, 14400, 43200, 86400].filter(x => x === sel || x !== 43200).map(x => [x, LQW[x][0]]);
         const pc = sec => !(lc <= t - sec * 1000 + 60e3) ? '<span class="mu" title="' + esc('这个窗口里有的场所记录不全：' + liqTip()) + '"> ·</span>' : '';
-        domH($('lq-t')).v = '<tr><th>窗口</th><th>多单被强平</th><th>空单被强平</th><th>合计</th><th>多单占比</th></tr>' + wins.map(([sec, n]) => { const [L, Sh] = liqSum(sec,t); return '<tr' + (sec === sel ? ' class="tot"' : '') + '><td>' + n + pc(sec) + '</td><td class="dn">' + usd(L, false) + '</td><td class="up">' + usd(Sh, false) + '</td><td>' + usd(L + Sh, false) + '</td><td>' + lqRatio(L, Sh) + '</td></tr>'; }).join('');
+        setHTML($('lq-t'), '<tr><th>窗口</th><th>多单被强平</th><th>空单被强平</th><th>合计</th><th>多单占比</th></tr>' + wins.map(([sec, n]) => { const [L, Sh] = liqSum(sec,t); return '<tr' + (sec === sel ? ' class="tot"' : '') + '><td>' + n + pc(sec) + '</td><td class="dn">' + usd(L, false) + '</td><td class="up">' + usd(Sh, false) + '</td><td>' + usd(L + Sh, false) + '</td><td>' + lqRatio(L, Sh) + '</td></tr>'; }).join(''));
         // 柱状图：上 = 空单被强平（被迫买入），下 = 多单被强平（被迫卖出）；柱子粗细跟着周期变
         const svg = $('lq-c'), w = svg.clientWidth || 300, b0=t-sel*1000, Lb = new Array(nb).fill(0), Sb = new Array(nb).fill(0);
         for (const x of S.liq) { if(x[0]<=b0||x[0]>t) continue; const i=Math.ceil((x[0]-b0)/bk)-1; if (i >= 0 && i < nb) { if (x[1] === 'L') Lb[i] += x[2]; else Sb[i] += x[2]; } }
@@ -4057,21 +4112,21 @@
           if (i % every === 0) o += '<text x="' + x + '" y="83">' + hm(b0 + i * bk) + '</text>';
         }
         if (mxb > 0) o += '<text x="' + (w - 2) + '" y="9" text-anchor="end">最高' + (bk >= H1 ? '一小时 ' : '一根（' + bkn + '）') + usd(mxb, false) + '</text>';
-        domH(svg).v = mxb > 0 ? o : '<text x="4" y="16">过去 ' + nm + '还没有记录到强平</text>';
+        setHTML(svg, mxb > 0 ? o : '<text x="4" y="16">过去 ' + nm + '还没有记录到强平</text>');
         const last = S.liq[S.liq.length - 1];
-        domH($('lq-leg')).v = '每根柱子 ' + bkn + '：上 = <span class="up">空单被强平</span>，下 = <span class="dn">多单被强平</span>' + (last ? ' · 最近一笔 ' + hm(last[0]) + ' ' + last[3] + ' ' + (last[1] === 'L' ? '多单' : '空单') + ' ' + usd(last[2], false) + (last[4] > 0 ? ' @ ' + num(last[4], 0) : '') : '') + '<br>' + esc(liqTip());
+        setHTML($('lq-leg'), '每根柱子 ' + bkn + '：上 = <span class="up">空单被强平</span>，下 = <span class="dn">多单被强平</span>' + (last ? ' · 最近一笔 ' + hm(last[0]) + ' ' + last[3] + ' ' + (last[1] === 'L' ? '多单' : '空单') + ' ' + usd(last[2], false) + (last[4] > 0 ? ' @ ' + num(last[4], 0) : '') : '') + '<br>' + esc(liqTip()));
         const top = S.liq.filter(x => x[0] > t - sel * 1000 && x[0]<=t).sort((a, b) => b[2] - a[2]).slice(0, 5);
-        domH($('lq-top')).v = top.length ? '<tr><th>' + nm + '最大</th><th>场所</th><th>方向</th><th>金额</th><th>价格</th></tr>' + top.map(x => '<tr><td class="mu">' + (t - x[0] < 18 * H1 ? hm(x[0]) : mdhm(x[0])) + '</td><td>' + x[3] + '</td><td class="' + (x[1] === 'L' ? 'dn' : 'up') + '">' + (x[1] === 'L' ? '多单' : '空单') + '</td><td>' + usd(x[2], false) + '</td><td class="mu">' + (x[4] > 0 ? num(x[4], 0) : '—') + '</td></tr>').join('') : '';
+        setHTML($('lq-top'), top.length ? '<tr><th>' + nm + '最大</th><th>场所</th><th>方向</th><th>金额</th><th>价格</th></tr>' + top.map(x => '<tr><td class="mu">' + (t - x[0] < 18 * H1 ? hm(x[0]) : mdhm(x[0])) + '</td><td>' + x[3] + '</td><td class="' + (x[1] === 'L' ? 'dn' : 'up') + '">' + (x[1] === 'L' ? '多单' : '空单') + '</td><td>' + usd(x[2], false) + '</td><td class="mu">' + (x[4] > 0 ? num(x[4], 0) : '—') + '</td></tr>').join('') : '');
         // 结论：所选周期里谁被强平得多，带多单占比
         const [l1, s1] = liqSum(sel,t), r1 = lqShare(l1, s1), rs = isFinite(r1) ? '多单占 ' + Math.round(r1 * 100) + '%，' + usd(l1, false) + ' 对 ' + usd(s1, false) : '';
         const small = l1 + s1 < 5e5 * Math.max(1, sel / 3600) ** 0.5;
         const v = !l1&&!s1?['过去 '+nm+' 尚未记录到强平','mu','无记录']: small ? ['过去 ' + nm + '强平很少（合计 ' + usd(l1 + s1, false) + ' 美元' + (rs ? '，' + rs : '') + '）', 'mu', '少'] : l1 > 2 * s1 ? ['过去 ' + nm + '以多单被强平为主（' + rs + '）', 'dn', '多 ' + Math.round(r1 * 100) + '%'] : s1 > 2 * l1 ? ['过去 ' + nm + '以空单被强平为主，轧空（' + rs + '）', 'up', '空 ' + Math.round((1 - r1) * 100) + '%'] : ['过去 ' + nm + '多空都有强平（' + rs + '）', 'mu', r1 >= 0.5 ? '多 ' + Math.round(r1 * 100) + '%' : '空 ' + Math.round((1 - r1) * 100) + '%'];
-        domT($('lq-v')).v = v[0]; $('lq-v').className = 'verdict ' + v[1]; v.push(nm); return v;
+        setText($('lq-v'), v[0]); $('lq-v').className = 'verdict ' + v[1]; v.push(nm); return v;
       }
 
       // ---------- 交易员持仓与信号：数据来自 qwer22.com 公开页面背后的接口（匿名 GET 中转） ----------
       const QB = 'https://www.qwer22.com';
-      const Q = { ok: false, t: 0, tries: 0, fails: 0, last: 0, force: false, force2: false, ver: 0, sigVer: 0, busy: false, lead: null, acct: null, pushH: [], pushEv: [], mute: [], sig: { sanma: null, yanchi: null }, sigT: {}, sigErr:{}, sigSeen: {}, prev: null, ev: [] };
+      const Q = { ok: false, t: 0, tries: 0, fails: 0, last: 0, force: false, ver: 0, sigVer: 0, busy: false, lead: null, acct: null, pushH: [], pushEv: [], mute: [], sig: { sanma: null, yanchi: null }, sigT: {}, sigErr:{}, sigSeen: {}, prev: null, ev: [] };
       // Only public qwer22 URLs are sent to the read-only relay.
       async function qGet(p) {
         if (!/^\/api\/ao-ying\/(?:leader-positions$|messages\?|trader-signals\?channel=(?:sanma|yanchi)$)/.test(p)) throw Error('Unknown feed');
@@ -4168,7 +4223,7 @@
         finally { Q.busy = false; Q.ver++; }
       }
       async function qSig() {
-        if(Q.sigBusy)return;Q.sigBusy=true;Q.force2=false;try{
+        if(Q.sigBusy)return;Q.sigBusy=true;try{
         for (const ch of ['sanma', 'yanchi']) {
           try {
             const j = await qGet('/api/ao-ying/trader-signals?channel=' + ch); if (!j || !Array.isArray(j.items)) throw new Error('格式不对');
@@ -4179,8 +4234,8 @@
         }
         }finally{Q.sigBusy=false;}
       }
-      document.addEventListener('click',e=>{if(e.target.dataset?.q==='retry'){Q.force=Q.force2=true;qPoll().then(qSig);}});
-      function qNote(short){if(Q.ok || !Q.tries)return '';return '<div class="qnote">'+(Q.t?'更新延迟 · 显示带时间的最近记录':'未能读取持仓')+' <button data-q="retry">重试</button></div>';}
+      document.addEventListener('click',e=>{if(e.target.dataset?.q==='retry'){Q.force=true;qPoll().then(qSig);}});
+      function qNote(){if(Q.ok || !Q.tries)return '';return '<div class="qnote">'+(Q.t?'更新延迟 · 显示带时间的最近记录':'未能读取持仓')+' <button data-q="retry">重试</button></div>';}
       function posLive(p) {
         const btc = /^BTC/.test(p.sym), mk=p.mark, ok = isFinite(mk) && p.entry > 0, up=isFinite(p.upnl)?p.upnl:ok?p.side*p.qty*(mk-p.entry):NaN;
         return { btc, mk, ntl: p.qty * (isFinite(mk) ? mk : p.entry), up, roe:isFinite(p.roe)?p.roe:p.margin>0&&isFinite(up)?up/p.margin*100:NaN, mv: ok ? (mk / p.entry - 1) * 100 : NaN, dl: p.liq > 0 && mk > 0 ? (p.liq / mk - 1) * 100 : NaN };
@@ -4221,12 +4276,12 @@
         if (CFG.hidden.includes('trader')) return chipH;
         const key = Q.ver + '|' + Math.round(S.px / 5) + '|' + Math.floor(N() / 30000);
         if (key === TV.tr) return chipH; TV.tr = key;
-        domT($('tg-h')).v = Q.t ? (Q.ok ? '第三方更新' : '快照') + ' · '+ mdhm(Q.t) : '';
-        domH($('tg-n')).v = qNote();
-        if (!anyOk) { domT($('tg-v')).v = Q.tries ? (Q.ok ? '来源里暂时没有这几位交易员的数据' : '还没读到交易员数据') : '读取中…'; $('tg-v').className = 'verdict mu'; domH($('tg-b')).v = Q.lead || Q.acct ? TRG.map(trGroup).join('') : ''; return chipH; }
-        domT($('tg-v')).v = 'BTC：' + B.map(x => x.g.n + ' ' + one(x) + (x.parts.length > 1 ? '（' + x.parts.join(' + ') + '）' : '')).join(' · ');
+        setText($('tg-h'), Q.t ? (Q.ok ? '第三方更新' : '快照') + ' · '+ mdhm(Q.t) : '');
+        setHTML($('tg-n'), qNote());
+        if (!anyOk) { setText($('tg-v'), Q.tries ? (Q.ok ? '来源里暂时没有这几位交易员的数据' : '还没读到交易员数据') : '读取中…'); $('tg-v').className = 'verdict mu'; setHTML($('tg-b'), Q.lead || Q.acct ? TRG.map(trGroup).join('') : ''); return chipH; }
+        setText($('tg-v'), 'BTC：' + B.map(x => x.g.n + ' ' + one(x) + (x.parts.length > 1 ? '（' + x.parts.join(' + ') + '）' : '')).join(' · '));
         $('tg-v').className = 'verdict ' + (L && !Sh ? 'up' : Sh && !L ? 'dn' : '');
-        domH($('tg-b')).v = TRG.map(trGroup).join('');
+        setHTML($('tg-b'), TRG.map(trGroup).join(''));
         return chipH;
       }
 
@@ -4325,9 +4380,9 @@
         const key = Q.sigVer + '|' + CFG.sigTab + '|' + Math.round(S.px / 25) + '|' + Math.floor(N() / 60000) + '|' + FL.at + '|' + Q.ok + '|' + Q.tries;
         if (key === TV.sig) return chipH; TV.sig = key;
         const tab = CFG.sigTab, unread = k => items.filter(x => (k === 'all' || x.src === k) && x.t > (CFG.sigRead[x.src] || Infinity)).length;
-        domH($('sg-tabs')).v = SGTAB.map(([k, n]) => { const u = unread(k); return '<button role="tab" aria-selected="' + (tab === k) + '" data-tab="' + k + '" class="' + (tab === k ? 'on' : '') + '">' + n + (u ? '<span class="n">' + u + '</span>' : '') + '</button>'; }).join('');
+        setHTML($('sg-tabs'), SGTAB.map(([k, n]) => { const u = unread(k); return '<button role="tab" aria-selected="' + (tab === k) + '" data-tab="' + k + '" class="' + (tab === k ? 'on' : '') + '">' + n + (u ? '<span class="n">' + u + '</span>' : '') + '</button>'; }).join(''));
         const status=['mute','sanma','yanchi'].map(k=>{const t=Q.sigT[k];return SGN[k]+' '+(t?mdhm(t):'—')+((Q.sigErr[k]||t&&N()-t>3*MIN)?' · 延迟':'');});
-        domT($('sg-h')).v='qwer22 · 上次读取';domH($('sg-n')).v='<div class="mu sg-sources">'+esc(status.join('　'))+'</div>'+(Q.tries&&(!Q.ok||Object.values(Q.sigErr).some(Boolean))?'<div class="qnote">部分来源更新延迟，保留已有记录 <button data-q="retry">重试</button></div>':'');
+        setText($('sg-h'), 'qwer22 · 上次读取');setHTML($('sg-n'), '<div class="mu sg-sources">'+esc(status.join('　'))+'</div>'+(Q.tries&&(!Q.ok||Object.values(Q.sigErr).some(Boolean))?'<div class="qnote">部分来源更新延迟，保留已有记录 <button data-q="retry">重试</button></div>':''));
         const list = (tab === 'all' ? items : items.filter(x => x.src === tab)).slice(0, 90), bursts = [];
         for (const x of list) { const b = bursts[bursts.length - 1]; if (b && b.src === x.src && b.t0 - x.t <= 10 * MIN && b.m.length < 12) { b.m.unshift(x); b.t0 = x.t; } else bursts.push({ src: x.src, t0: x.t, t1: x.t, m: [x] }); }
         let html = '', lastDay = '';
@@ -4345,7 +4400,7 @@
           }
           html += '</div>';
         }
-        domH($('sg-l')).v = html || (Q.tries ? '<div class="sgsys" style="padding:6px 0">' + (Q.ok ? '当前没有可显示的消息' : '还没读到信号') + '</div>' : '<div class="sgsys">读取中…</div>');
+        setHTML($('sg-l'), html || (Q.tries ? '<div class="sgsys" style="padding:6px 0">' + (Q.ok ? '当前没有可显示的消息' : '还没读到信号') + '</div>' : '<div class="sgsys">读取中…</div>'));
         return chipH;
       }
       $('sg-tabs').addEventListener('click', e => {
@@ -4364,26 +4419,17 @@
         if (pts.length < 2) return ''; const [lo, hi] = rng(pts, zero), Y = yMap(lo, hi, y0, y1);
         return (zero ? '<line x1="0" x2="10000" y1="' + Y(0) + '" y2="' + Y(0) + '" stroke="' + K.rule2 + '" stroke-dasharray="3,3"/>' : '') + poly(pts, X, Y, col, sw);
       }
-      function rollShare(list, t0, t, r) {
-        const vs = list.filter(v => covStart(v) < Infinity); if (!vs.length) return [];
-        const base = Math.floor((t0 - r) / B) * B, n = Math.floor((t - base) / B) + 1, bA = new Float64Array(n), sA = new Float64Array(n);
-        for (const v of vs) { const a = S.tr[v]; for (let i = Math.max(0, idxLE(a, base)); i < a.length; i++) { const x = a[i]; if (x[0] < base) continue; const j = Math.round((x[0] - base) / B); if (j >= 0 && j < n) { bA[j] += x[1]; sA[j] += x[2]; } } }
-        const PB = new Float64Array(n + 1), PS = new Float64Array(n + 1); for (let i = 0; i < n; i++) { PB[i + 1] = PB[i] + bA[i]; PS[i + 1] = PS[i] + sA[i]; }
-        const rk = Math.max(1, Math.round(r / B)), st = Math.max(1, Math.floor(n / 320)), out = [];
-        for (let j = Math.max(rk, Math.ceil((t0 - base) / B)); j <= n; j += st) { const b = PB[j] - PB[j - rk], s = PS[j] - PS[j - rk]; if (b + s > 0) out.push([base + j * B, b / (b + s) * 100]); }
-        return out;
-      }
       function charts() {
         const t = N(), span = chartSpan(), t0 = t - span;
         {
           const svg = $('bs-s'), w = svg.clientWidth || 320, h = svg.clientHeight || 34, X = x => (x - t0) / span * w;
-          const o = lineSvg(S.bsH.slice(Math.max(0, idxLE(S.bsH, t0))).filter(p => p[0] >= t0), X, 3, h - 3, K.perp, 1.3, true); domH(svg).v = o || '<text x="4" y="14">数据积累中…</text>';
+          const o = lineSvg(S.bsH.slice(Math.max(0, idxLE(S.bsH, t0))).filter(p => p[0] >= t0), X, 3, h - 3, K.perp, 1.3, true); setHTML(svg, o || '<text x="4" y="14">数据积累中…</text>');
         }
         {
           const svg = $('prem-s'), w = svg.clientWidth || 320, h = svg.clientHeight || 34, X = x => (x - t0) / span * w;
           const cols = [K.spot, K.vio], o = CFG.prem.map((k, i) => lineSvg(down(S.rgH[k].filter(p => p[0] >= t0), 500), X, 3, h - 3, cols[i], 1.3)).join('');
-          domH($('prem-leg')).v = CFG.prem.map((k, i) => '<span style="color:' + cols[i] + '">' + (i ? '紫' : '黄') + '=' + REG[k].n + ' ' + esc(k === 'us' ? vn('cb') : REG[k].src) + '</span>').join(' · ') + '（各自缩放）';
-          domH(svg).v = o || '<text x="4" y="14">数据积累中…</text>';
+          setHTML($('prem-leg'), CFG.prem.map((k, i) => '<span style="color:' + cols[i] + '">' + (i ? '紫' : '黄') + '=' + REG[k].n + ' ' + esc(k === 'us' ? vn('cb') : REG[k].src) + '</span>').join(' · ') + '（各自缩放）');
+          setHTML(svg, o || '<text x="4" y="14">数据积累中…</text>');
         }
       }
 
@@ -4797,7 +4843,7 @@
         const tip=isBlocked(q)?'此地址已被拉黑。':addrOK(q)?'将拉黑 '+whName({a:q})+' · '+q:
           q&&!rows.length?'未匹配。添加时请粘贴 0x 开头的完整地址。':!blocked.size?'暂无拉黑地址。也可以在巨鲸表中点 ⊘ 拉黑。':'';
         $('wb-status').textContent=[blockWarning,msg||tip].filter(Boolean).join(' ');
-        domH($('wb-rows')).v=rows.map(([a,n])=>'<div class="wb-line" data-k="'+a+'"><div>'+(n===sa(a)?'':'<b>'+esc(n)+'</b>')+'<code>'+a+'</code></div><button type="button" data-unblock="'+a+'" aria-label="解除拉黑 '+esc(n)+'">解除</button></div>').join('');
+        setHTML($('wb-rows'), rows.map(([a,n])=>'<div class="wb-line" data-k="'+a+'"><div>'+(n===sa(a)?'':'<b>'+esc(n)+'</b>')+'<code>'+a+'</code></div><button type="button" data-unblock="'+a+'" aria-label="解除拉黑 '+esc(n)+'">解除</button></div>').join(''));
       }
       function openBlocks(a=''){
         blockInput.value=normWallet(a);blockListUI();
@@ -4878,10 +4924,10 @@
         return '<button type="button" class="focus-star" aria-pressed="'+on+'" data-focus-wallet="'+a+'" aria-label="'+esc(name)+'" title="'+esc(name)+'" aria-haspopup="dialog">'+(on?'★':'☆')+'</button>';
       }
       function optionsUI(id,list,chosen,key){
-        domH($(id)).v=list.map(k=>{
+        setHTML($(id), list.map(k=>{
           const hidden=key==='coins'&&coinOff(focusAddress,k);
           return '<button type="button" data-option="'+key+'" data-val="'+esc(k)+'" aria-pressed="'+chosen.includes(k)+'" '+(hidden?'title="已隐藏，不触发高亮"':'')+'>'+esc(k)+(hidden?' · 隐藏':'')+'</button>';
-        }).join('');
+        }).join(''));
       }
       let focusChoices=[];
       function paintFocus(){
@@ -4958,10 +5004,10 @@
         const active=inbox.items.filter(x=>whAllowed(x.a,x.c));
         focusBar.hidden=!active.length&&!focusFault;
         $('focus-number').textContent=focusFault?'保存失败':'高亮 · '+active.length;
-        domH($('focus-list')).v=active.map(x=>{
+        setHTML($('focus-list'), active.map(x=>{
           const name=whName({a:x.a,n:x.n});
           return '<div class="focus-item" data-k="'+esc(x.id)+'"><time title="快照时间">'+esc(mdhm(x.t))+'</time><button type="button" data-focus-wallet="'+x.a+'" title="'+x.a+' · 设置高亮">'+esc(name)+'</button><strong class="'+(x.after>x.before?'up':'dn')+'">'+esc(x.c)+' '+esc(whKind(x.before,x.after))+'</strong><span>'+esc(fq(x.before))+' → '+esc(fq(x.after))+'</span><button class="focus-x" type="button" data-dismiss="'+esc(x.id)+'" aria-label="关闭 '+esc(name)+' 的 '+esc(x.c)+' 高亮" title="关闭此条提醒">×</button></div>';
-        }).join('');
+        }).join(''));
       }
       $('focus-list').onclick=e=>{
         const b=e.target.closest('[data-dismiss]');if(!b)return;
@@ -5040,7 +5086,6 @@
         }
         return o.length > SM_PATH ? [o[0]].concat(o.slice(-(SM_PATH - 1))) : o;
       }
-      // 一笔交易 = 某个币的仓位从 0 开到再回到 0（或者反手）；盈亏 = 这段时间所有成交的已实现盈亏减手续费
       // 一笔交易 = 某个币的仓位从 0 开到再回到 0（或者反手）；盈亏 = 这段时间所有成交的已实现盈亏减手续费
       // 同时记下每个币当前这一段仓位从什么时候开的、每次进出的时间和价格，以及最近平掉的仓位的开平价
       function smStats(fills) {
@@ -5144,8 +5189,9 @@
         const nn = v => v == null ? NaN : +v;
         if (e.pf) for (const k of ['m30', 'all']) e.pf[k] = nn(e.pf[k]);
         const p = e.pos; if (!p || !Array.isArray(p.ps)) { delete e.pos; return; }
+        p.ps = p.ps.filter(q => q && typeof q.c === 'string');
         for (const q of p.ps) for (const k of ['szi', 'entry', 'liq', 'ntl', 'upnl', 'lev']) q[k] = nn(q[k]);
-        p.ps = p.ps.filter(q => q && typeof q.c === 'string' && Number.isFinite(q.szi) && q.szi !== 0);
+        p.ps = p.ps.filter(q => Number.isFinite(q.szi) && q.szi !== 0);
         p.btc = p.ps.find(q => q.c === 'BTC') || null; p.acct = nn(p.acct); p.ntl = nn(p.ntl);
         if (!p.all || typeof p.all !== 'object') p.all = Object.fromEntries(p.ps.map(q => [q.c, q.szi]));
       }
@@ -5388,7 +5434,7 @@
 
       function smChart(E) {
         const svg = $('sm-c'), Wd = svg.clientWidth || 360, G = 54, pw = Math.max(140, Wd - G), H = 124, top = 6, bot = 104;
-        if(!E.length || E.some(e=>!e.st?.path?.length)){domH(svg).v='';svg.style.height='0px';return;}
+        if(!E.length || E.some(e=>!e.st?.path?.length)){setHTML(svg, '');svg.style.height='0px';return;}
         const t1 = N(), t0 = t1 - 14 * D1, xs = []; for (let t = Math.max(t0,...E.map(e=>e.st.path[0][0])); t < t1; t += H1) xs.push(t); xs.push(t1);
         const net = xs.map(t => E.reduce((s, e) => s+(t===t1?smBtc(e):smAt(e,t)), 0)), M = Math.max(1, ...net.map(Math.abs)) * 1.12;
         const X = t => +((t - t0) / (t1 - t0) * pw).toFixed(1), mid = (top + bot) / 2, Y = v => +(mid - v / M * (bot - top) / 2).toFixed(1);
@@ -5407,7 +5453,7 @@
         const nw = net[net.length - 1]; o += '<text x="' + (pw + 4) + '" y="' + (Math.min(bot - 2, Math.max(top + 18, Y(nw) + 3))) + '" style="fill:' + (nw >= 0 ? K.up : K.dn) + ';font-weight:600">' + (nw >= 0 ? '+' : '−') + num(Math.abs(nw), 0) + '</text>';
         for (let k = 0; k <= 14; k += 2) { const t = t1 - (14 - k) * D1; o += '<text x="' + Math.min(pw - 26, X(t)).toFixed(1) + '" y="' + (H - 4) + '">' + (k === 14 ? '现在' : mdd(t)) + '</text>'; }
         for (let i = 0; i + 6 <= xs.length; i += 6) { const p = rows.length ? rows.find(r => r.t >= xs[i]) : null; o += '<rect x="' + X(xs[i]) + '" y="0" width="' + (X(xs[Math.min(xs.length - 1, i + 6)]) - X(xs[i])).toFixed(1) + '" height="' + bot + '" fill="transparent"><title>' + mdhm(xs[i]) + ' 聪明钱 BTC ' + (net[i] >= 0 ? '净多 ' : '净空 ') + num(Math.abs(net[i]), 0) + ' 枚' + (p ? '，价格 ' + num(p.c, 0) : '') + '</title></rect>'; }
-        svg.style.height = H + 'px'; domH(svg).v = o;
+        svg.style.height = H + 'px'; setHTML(svg, o);
         return { net, xs };
       }
       // 返回顶部摘要用的小块；卡片不在当前标签页时只算摘要
@@ -5419,21 +5465,21 @@
         if (!inView('smart')) return chipH;
         const key = SM.ver + '|' + Math.round(px / 20) + '|' + Math.floor(t / 30000) + '|' + CFG.smSort + '|' + CFG.smWr + '|' + CFG.smAcct + '|' + SM.open + '|' + (FL.p15 ? FL.p15.length : 0) + '|' + ($('sm-c').clientWidth || 0);
         if (key === TV.sm) return chipH; TV.sm = key;
-        syncWatch();domT($('sm-h')).v='提醒 '+E.filter(e=>watchOn(e.a)).length+'/'+E.length+' · BTC 计入 '+P.length;
+        syncWatch();setText($('sm-h'), '提醒 '+E.filter(e=>watchOn(e.a)).length+'/'+E.length+' · BTC 计入 '+P.length);
         trailUI();
         if (!E.length) {
-          domT($('sm-v')).v = SM.busy ? '正在找聪明钱…' : Object.keys(SM.list).some(isBlocked)?'跟踪的地址均已拉黑':'还没有跟踪的聪明钱地址'; $('sm-v').className = 'verdict mu';
-          domT($('sm-s')).v = SM.prog || SM.note || '点「发现聪明钱」按累计盈利顺序继续筛选。达标自动加入，暂停或重开后保留进度，失败留待重试。';
-          domH($('sm-c')).v = ''; $('sm-c').style.height = '0px'; domH($('sm-t')).v = ''; domH($('sm-e')).v = ''; return chipH;
+          setText($('sm-v'), SM.busy ? '正在找聪明钱…' : Object.keys(SM.list).some(isBlocked)?'跟踪的地址均已拉黑':'还没有跟踪的聪明钱地址'); $('sm-v').className = 'verdict mu';
+          setText($('sm-s'), SM.prog || SM.note || '点「发现聪明钱」按累计盈利顺序继续筛选。达标自动加入，暂停或重开后保留进度，失败留待重试。');
+          setHTML($('sm-c'), ''); $('sm-c').style.height = '0px'; setHTML($('sm-t'), ''); setHTML($('sm-e'), ''); return chipH;
         }
         // 结论：聪明钱现在的 BTC 方向、平均成本、近 24 小时变化
         if (P.length) {
-          domT($('sm-v')).v = '聪明钱 BTC：' + nl + ' 个多、' + ns + ' 个空、' + nf + ' 个空仓，' + (Math.abs(net) < 1 ? '多空相当' : (net > 0 ? '净多 ' : '净空 ') + num(Math.abs(net), 0) + ' BTC（' + usd(Math.abs(net) * px, false) + '）');
+          setText($('sm-v'), '聪明钱 BTC：' + nl + ' 个多、' + ns + ' 个空、' + nf + ' 个空仓，' + (Math.abs(net) < 1 ? '多空相当' : (net > 0 ? '净多 ' : '净空 ') + num(Math.abs(net), 0) + ' BTC（' + usd(Math.abs(net) * px, false) + '）'));
           $('sm-v').className = 'verdict ' + (Math.abs(net) < 1 ? 'mu' : net > 0 ? 'up' : 'dn');
-        } else { domT($('sm-v')).v = C.length?'尚无最新仓位，等待刷新':'当前没有可计入的 BTC 地址'; $('sm-v').className = 'verdict mu'; }
+        } else { setText($('sm-v'), C.length?'尚无最新仓位，等待刷新':'当前没有可计入的 BTC 地址'); $('sm-v').className = 'verdict mu'; }
         const comparable=P.filter(e=>Number.isFinite(smAt(e,t-D1))),ch24=comparable.reduce((s,e)=>s+smBtc(e)-smAt(e,t-D1),0);
         const cost = [L > 0 ? '多头平均开仓 ' + num(le / L, 0) + (px > 0 ? '（现价' + pct((px / (le / L) - 1) * 100, 1) + '）' : '') : '', Sh > 0 ? '空头平均开仓 ' + num(se / Sh, 0) + (px > 0 ? '（现价' + pct((px / (se / Sh) - 1) * 100, 1) + '）' : '') : ''].filter(Boolean);
-        domT($('sm-s')).v=SM.prog||[SM.full===4?'空间不足，只保存地址，统计将重新获取':'',SM.note?SM.note+'（'+mdhm(SM.scanAt)+'）':'',SM.full===3?'本机存储空间已满，名单和统计这次没能保存，可以删掉一些不看的地址':'',P.length?(comparable.length?'24 小时可比 '+comparable.length+'/'+P.length+' 个地址 · 净仓变化 '+(ch24>0?'+':'')+num(ch24,2)+' BTC':'24 小时可比历史不足'):'',...cost].filter(Boolean).join(' · ');
+        setText($('sm-s'), SM.prog||[SM.full===4?'空间不足，只保存地址，统计将重新获取':'',SM.note?SM.note+'（'+mdhm(SM.scanAt)+'）':'',SM.full===3?'本机存储空间已满，名单和统计这次没能保存，可以删掉一些不看的地址':'',P.length?(comparable.length?'24 小时可比 '+comparable.length+'/'+P.length+' 个地址 · 净仓变化 '+(ch24>0?'+':'')+num(ch24,2)+' BTC':'24 小时可比历史不足'):'',...cost].filter(Boolean).join(' · '));
         smChart(P);
         // 表格
         const srt = { ntl: e => coinOff(e.a)?-1:Math.abs(smBtc(e) || 0), wr: e => e.st ? e.st.wr : -1, pf: e => e.st ? Math.min(99, e.st.pf) : -1, m30: e => e.pf ? e.pf.m30 : -Infinity, all: e => e.pf ? e.pf.all : -Infinity }[CFG.smSort] || (e => Math.abs(smBtc(e) || 0));
@@ -5454,13 +5500,13 @@
             '<td><button class="x" data-rm="' + e.a + '" title="不再跟踪（之后「发现」也不会再加回来）">×</button></td></tr>';
           if (open) h += '<tr class="smd"><td colspan="10">' + smDetail(e) + '</td></tr>';
         }
-        domH($('sm-t')).v = h;
-        if(!rows.length)domH($('sm-t')).v='<tr><td class="mu">当前还没有地址</td></tr>';syncWatch();
-        domH($('sm-e')).v = (SM.ev.length ? SM.ev.filter(watchEvent).slice(0, panels.view === 'whale' ? 14 : 6).map(v => { const e = SM.list[v.a]; return '<div class="ev"><span class="mu">' + (t - v.t < 20 * H1 ? hm(v.t) : mdhm(v.t)) + '</span> ' + esc(e ? smName(e) : sa(v.a)) + cpBtn(v.a) + ' <span class="' + (v.buy ? 'up' : 'dn') + '">' + esc(v.txt) + '</span></div>'; }).join('') : '');
+        setHTML($('sm-t'), h);
+        if(!rows.length)setHTML($('sm-t'), '<tr><td class="mu">当前还没有地址</td></tr>');syncWatch();
+        setHTML($('sm-e'), (SM.ev.length ? SM.ev.filter(watchEvent).slice(0, panels.view === 'whale' ? 14 : 6).map(v => { const e = SM.list[v.a]; return '<div class="ev"><span class="mu">' + (t - v.t < 20 * H1 ? hm(v.t) : mdhm(v.t)) + '</span> ' + esc(e ? smName(e) : sa(v.a)) + cpBtn(v.a) + ' <span class="' + (v.buy ? 'up' : 'dn') + '">' + esc(v.txt) + '</span></div>'; }).join('') : ''));
         return chipH;
       }
       function smDetail(e) {
-        const s = e.st, p = e.pos, px = S.px, out = [];
+        const s = e.st, p = e.pos, out = [];
         const shown=(p?.ps||[]).filter(q=>!coinOff(e.a,q.c));out.push('<button class="we-inline" data-edit="'+e.a+'">编辑别名与隐藏币种</button>'+(p?'　持仓快照 '+mdhm(p.t):''));
         if(p)out.push('账户权益 '+usd(p.acct,false)+'　·　可见持仓 '+usd(shown.reduce((s,q)=>s+q.ntl,0),false)+(e.pf?'　·　全账户 30 日盈亏 '+usd(e.pf.m30)+'，累计 '+usd(e.pf.all):''));
         if (s && s.nf) out.push('全账户最近 ' + num(s.nf) + ' 笔成交覆盖 ' + Math.max(1, Math.round((s.t1 - s.t0) / D1)) + ' 天：已平仓 ' + s.n + ' 笔，胜率 ' + pc0(s.wr) + '，盈亏比 ' + pfTxt(s.pf) + '，已实现 ' + usd(s.pnl) + '，平均持仓 ' + (isFinite(s.hold) ? (s.hold < D1 ? (s.hold / H1).toFixed(1) + ' 小时' : (s.hold / D1).toFixed(1) + ' 天') : '—') + '，挂单成交占 ' + pc0(s.maker) + (coinOff(e.a)?'':' · BTC ' + s.btc.n + ' 笔，胜率 ' + pc0(s.btc.wr) + '，已实现 ' + usd(s.btc.pnl)));
@@ -5557,15 +5603,16 @@
         catch(e){ETF.rows=backup;ETF.err=etfErr(e);ETF.retry=N()+30*MIN;}
         finally { ETF.busy=false;$('etfsrc').disabled=false; etfSave(); ETF.ver++; if(!ETF.err)etfAlert(); render(); }
       }
+      const etfDays = () => Object.keys(ETF.rows).filter(d => isFinite(ETF.rows[d].tot)).sort();
       function etfAlert() {
-        const ds = Object.keys(ETF.rows).filter(d => isFinite(ETF.rows[d].tot)).sort(), d = ds[ds.length - 1];
+        const ds = etfDays(), d = ds[ds.length - 1];
         if (!d || d === ETF.prevLast) return; const first = !ETF.prevLast; ETF.prevLast = d; if (first) return;
         const v = ETF.rows[d].tot; if (Math.abs(v) >= 1e8) alertFire('etf' + d, 'etf', '美国现货 ETF ' + d.slice(5) + ' 净' + (v > 0 ? '流入 ' : '流出 ') + usd(Math.abs(v), false) + ' 美元', v > 0 ? 'up' : 'dn', true);
       }
       // 汇总：按日 / 周（周一开头）/ 月分桶
       const etfWk = d => { const t = Date.parse(d + 'T00:00:00Z'), w = (new Date(t).getUTCDay() + 6) % 7; return new Date(t - w * D1).toISOString().slice(0, 10); };
       function etfBuckets(per) {
-        const ds = Object.keys(ETF.rows).filter(d => isFinite(ETF.rows[d].tot)).sort(), m = new Map();
+        const ds = etfDays(), m = new Map();
         for (const d of ds) {
           const k = per === 'w' ? etfWk(d) : per === 'm' ? d.slice(0, 7) : d, r = ETF.rows[d];
           let b = m.get(k); if (!b) { b = { k, tot: 0, n: 0, f: {}, last: d }; m.set(k, b); }
@@ -5578,7 +5625,7 @@
       function etfPx(d) { const a = FL.p1d; if (!a || !a.length) return NaN; const t = Date.parse(d + 'T00:00:00Z'); let best = NaN; for (const r of a) { if (r.t <= t) best = r.c; else break; } return best; }
       function etfChart(B, per) {
         const svg = $('etf-c'), Wd = svg.clientWidth || 360, G = 50, pw = Math.max(140, Wd - G), H = 132, top = 8, bot = 112;
-        const n = B.length; if (!n) { svg.style.height = '0px'; domH(svg).v = ''; return; }
+        const n = B.length; if (!n) { svg.style.height = '0px'; setHTML(svg, ''); return; }
         const M = Math.max(1, ...B.map(b => Math.abs(b.tot))), mid = (top + bot) / 2, Y = v => mid - v / M * (bot - top) / 2, bw = pw / n;
         let o = '<line x1="0" x2="' + pw + '" y1="' + mid + '" y2="' + mid + '" stroke="' + K.rule2 + '"/>';
         B.forEach((b, i) => { const h = Math.max(1, Math.abs(Y(b.tot) - mid)), x = i * bw + bw * 0.14; o += '<rect x="' + x.toFixed(1) + '" y="' + (b.tot >= 0 ? mid - h : mid).toFixed(1) + '" width="' + Math.max(1, bw * 0.72).toFixed(1) + '" height="' + h.toFixed(1) + '" fill="' + (b.tot >= 0 ? K.up : K.dn) + '" opacity=".85"><title>' + (per === 'd' ? b.k + ' 周' + WDN[new Date(b.k + 'T00:00:00Z').getUTCDay()] : per === 'w' ? b.k + ' 起这一周（' + b.n + ' 个交易日）' : b.k + '（' + b.n + ' 个交易日）') + '：净' + (b.tot >= 0 ? '流入 ' : '流出 ') + usd(Math.abs(b.tot), false) + ' 美元</title></rect>'; });
@@ -5590,34 +5637,35 @@
         }
         o += '<text x="2" y="' + (top + 8) + '">+' + usd(M, false) + '</text><text x="2" y="' + bot + '">−' + usd(M, false) + '</text>';
         const every = Math.ceil(n / 7); B.forEach((b, i) => { if ((n - 1 - i) % every === 0) o += '<text x="' + Math.min(pw - 24, Math.max(0, i * bw)).toFixed(1) + '" y="' + (H - 4) + '">' + etfLbl(per, b.k) + '</text>'; });
-        svg.style.height = H + 'px'; domH(svg).v = o;
+        svg.style.height = H + 'px'; setHTML(svg, o);
       }
       function renderEtf() {
-        const ds = Object.keys(ETF.rows).filter(d => isFinite(ETF.rows[d].tot)).sort(), last = ds[ds.length - 1], L = last ? ETF.rows[last] : null;
-        let chipH = '';
-        if (L) { const px = etfPx(last); chipH = chip('ETF '+last.slice(5), usd(L.tot), cls(L.tot), '美国现货 BTC ETF ' + last + ' 净' + (L.tot >= 0 ? '流入 ' : '流出 ') + usd(Math.abs(L.tot), false) + ' 美元' + (px > 0 ? '（约 ' + num(Math.abs(L.tot) / px, 0) + ' BTC）' : '')); }
+        const ds = etfDays(), last = ds[ds.length - 1], L = last ? ETF.rows[last] : null;
+        const px = L ? etfPx(last) : NaN;
+        const netText = L ? (L.tot >= 0 ? '流入 ' : '流出 ') + usd(Math.abs(L.tot), false) + ' 美元' + (px > 0 ? '（约 ' + num(Math.abs(L.tot) / px, 0) + ' BTC）' : '') : '';
+        const chipH = L ? chip('ETF '+last.slice(5), usd(L.tot), cls(L.tot), '美国现货 BTC ETF ' + last + ' 净' + netText) : '';
         if (!inView('etf')) return chipH;
         const key = ETF.ver + '|' + CFG.etfPer + '|' + CFG.etfSrc + '|' + (FL.p1d ? FL.p1d.length : 0) + '|' + ($('etf-c').clientWidth || 0) + '|' + Math.floor(N() / 60000);
         if (key === TV.etf) return chipH; TV.etf = key;
         const src = CFG.etfSrc, hasKey = !!(src === 'cg' ? ETF.keys.cg : ETF.keys.soso);
         $('etf-keyrow').hidden = src === 'paste'; $('etf-pasterow').hidden = src !== 'paste'; $('etf-get').hidden = src !== 'soso';
         $('etf-key').placeholder = hasKey ? '已保存（不显示）；要换就粘贴新的' : (src === 'cg' ? '粘贴 CoinGlass API Key' : '粘贴 SoSoValue API Key') + '（只存在这台电脑上）';
-        domT($('etf-st')).v = ETF.busy ? '正在取数据…' : ETF.err ? '出错：' + ETF.err : ETF.t && ETF.src === src ? '上次更新 ' + mdhm(ETF.t) + (ETF.note ? '，' + ETF.note : '') : '';
+        setText($('etf-st'), ETF.busy ? '正在取数据…' : ETF.err ? '出错：' + ETF.err : ETF.t && ETF.src === src ? '上次更新 ' + mdhm(ETF.t) + (ETF.note ? '，' + ETF.note : '') : '');
         $('etf-st').className = ETF.err ? 'warn' : 'mu';
-        domT($('etf-h')).v = last ? '截至 ' + last.slice(5) + '（美东）' : '';
+        setText($('etf-h'), last ? '截至 ' + last.slice(5) + '（美东）' : '');
         if (!L) {
-          domT($('etf-v')).v = ETF.busy ? '正在取 ETF 数据…' : '还没有 ETF 数据'; $('etf-v').className = 'verdict mu';
-          domT($('etf-s')).v = src === 'paste' ? '打开 Farside 的 BTC 页面，把整张表复制下来，粘贴到下面「数据来源」里导入。' : hasKey ? (ETF.err ? '没取到：' + ETF.err : '') : '需要一个 API Key：在下面「数据来源」里选来源、粘贴 Key。SoSoValue 可以免费申请；也可以不用 Key，手动粘贴 Farside 表格。';
-          $('etf-cfg').open = true; etfChart([], 'd'); domH($('etf-t')).v = ''; return chipH;
+          setText($('etf-v'), ETF.busy ? '正在取 ETF 数据…' : '还没有 ETF 数据'); $('etf-v').className = 'verdict mu';
+          setText($('etf-s'), src === 'paste' ? '打开 Farside 的 BTC 页面，把整张表复制下来，粘贴到下面「数据来源」里导入。' : hasKey ? (ETF.err ? '没取到：' + ETF.err : '') : '需要一个 API Key：在下面「数据来源」里选来源、粘贴 Key。SoSoValue 可以免费申请；也可以不用 Key，手动粘贴 Farside 表格。');
+          $('etf-cfg').open = true; etfChart([], 'd'); setHTML($('etf-t'), ''); return chipH;
         }
         // 结论：最近一日 + 连续几天 + 本周 / 本月
         let st = 0; for (let i = ds.length - 1; i >= 0; i--) { const v = ETF.rows[ds[i]].tot; if (v === 0) break; if (st === 0) st = v > 0 ? 1 : -1; else if ((v > 0) !== (st > 0)) break; else st += v > 0 ? 1 : -1; }
-        const px = etfPx(last), wd = WDN[new Date(last + 'T00:00:00Z').getUTCDay()];
-        domT($('etf-v')).v = last.slice(5) + '（周' + wd + '）'+(L.sum?'已披露明细合计 · ':'')+'净' + (L.tot >= 0 ? '流入 ' : '流出 ') + usd(Math.abs(L.tot), false) + ' 美元' + (px > 0 ? '（约 ' + num(Math.abs(L.tot) / px, 0) + ' BTC）' : '') + (Math.abs(st) >= 2 ? '，连续 ' + Math.abs(st) + ' 天' + (st > 0 ? '流入' : '流出') : '');
+        const wd = WDN[new Date(last + 'T00:00:00Z').getUTCDay()];
+        setText($('etf-v'), last.slice(5) + '（周' + wd + '）'+(L.sum?'已披露明细合计 · ':'')+'净' + netText + (Math.abs(st) >= 2 ? '，连续 ' + Math.abs(st) + ' 天' + (st > 0 ? '流入' : '流出') : ''));
         $('etf-v').className = 'verdict ' + cls(L.tot);
         const W = etfBuckets('w'), Mo = etfBuckets('m'), wk = W[W.length - 1], pw = W[W.length - 2], mo = Mo[Mo.length - 1];
         const fl = Object.entries(L.f).sort((a, b) => b[1] - a[1]), top1 = fl[0], bot1 = fl[fl.length - 1];
-        domT($('etf-s')).v = '按已收录交易日 · 当周 ' + usd(wk.tot) + (pw ? '，上一周记录 ' + usd(pw.tot) : '') + '，当月 ' + usd(mo.tot) + '（' + mo.n + ' 个交易日）' + (top1 && top1[1] > 0 ? '；当日流入最多 ' + top1[0] + ' ' + usd(top1[1]) : '') + (bot1 && bot1[1] < 0 ? '，流出最多 ' + bot1[0] + ' ' + usd(bot1[1]) : '');
+        setText($('etf-s'), '按已收录交易日 · 当周 ' + usd(wk.tot) + (pw ? '，上一周记录 ' + usd(pw.tot) : '') + '，当月 ' + usd(mo.tot) + '（' + mo.n + ' 个交易日）' + (top1 && top1[1] > 0 ? '；当日流入最多 ' + top1[0] + ' ' + usd(top1[1]) : '') + (bot1 && bot1[1] < 0 ? '，流出最多 ' + bot1[0] + ' ' + usd(bot1[1]) : ''));
         const per = CFG.etfPer, B = etfBuckets(per).slice(per === 'd' ? -30 : per === 'w' ? -20 : -12); etfChart(B, per);
         // 分基金：最近一日 / 本周 / 本月 / 近 20 个交易日
         const d20 = ds.slice(-20), s20 = {}; let t20 = 0; for (const d of d20) { const r = ETF.rows[d]; t20 += r.tot; for (const t in r.f) s20[t] = (s20[t] || 0) + r.f[t]; }
@@ -5627,7 +5675,7 @@
         for (const t of tks) h += '<tr><td title="' + esc(ETFN[t] ? ETFN[t] + ' ' + t : t) + '">' + esc(t) + (ETFN[t] ? ' <span class="mu">' + ETFN[t] + '</span>' : '') + '</td>' + c(L.f[t]) + c(wk.f[t]) + c(mo.f[t]) + c(s20[t]) + '</tr>';
         h += '<tr class="tot"><td>'+(L.sum?'明细和':'来源合计')+'</td>' + c(L.tot) + c(wk.tot, wk.n + ' 个交易日') + c(mo.tot, mo.n + ' 个交易日') + c(t20, d20.length + ' 个交易日，' + d20[0] + ' 起') + '</tr>';
         if (!tks.length) h += '<tr><td colspan="5" class="mu">这个来源只有合计，没有分基金明细</td></tr>';
-        domH($('etf-t')).v=h;
+        setHTML($('etf-t'), h);
         return chipH;
       }
 
@@ -5869,7 +5917,6 @@
         CG.busy[iv] = false; CG.ver++; if(iv===CFG.cgIv)cgRender(true);
       }
       // 当前周期：币安每 10 秒刷新最近 3 根，OKX 每分钟刷新最近 5 根
-      let cgOkxT = 0;
       async function cgPoll() {
         const iv = CFG.cgIv; if (CG.busy[iv] || CG.polling===iv || !inView('cvd')) return;
         if (!CG.k[iv] || N() - CG.k[iv].at > Math.min(CGI[iv]*2,10*MIN)) return cgLoad(iv);
@@ -5952,18 +5999,18 @@
         for (const b of document.querySelectorAll('#cg-scale button')) b.classList.toggle('on', b.dataset.v === CFG.cgScale);
         $('cg-byex').checked = CFG.cgByEx; $('cg-anc').value = CFG.cgAnc; $('cg-div').checked = CFG.cgDiv; $('cg-dl').checked = CFG.cgDl;
         $('bn-only').checked=!!CFG.bnOnly;$('bn-only').disabled=!CFG.cgMk.includes('bn:p');
-        const sel=new Set(CFG.cgMk);domT($('cg-mkb')).v=cgList.filter(m=>sel.has(m.id)).length+'/'+cgList.length+' 个市场'+(sel.has('kr:s')?' + 备用':'')+' ▾';$('cg-common').setAttribute('aria-pressed',String(!!CG.common));
-        for(const id of ['cg-minus','cg-plus'])$(id).disabled=!!CG.common;domT($('cg-common')).v=CG.common?'返回 '+CGIN[CG.prior.iv]:'共同区间';
+        const sel=new Set(CFG.cgMk);setText($('cg-mkb'), cgList.filter(m=>sel.has(m.id)).length+'/'+cgList.length+' 个市场'+(sel.has('kr:s')?' + 备用':'')+' ▾');$('cg-common').setAttribute('aria-pressed',String(!!CG.common));
+        for(const id of ['cg-minus','cg-plus'])$(id).disabled=!!CG.common;setText($('cg-common'), CG.common?'返回 '+CGIN[CG.prior.iv]:'共同区间');
         if (!$('cg-mkp').hidden) {
           const D = CG.cur, vol = {}; let tv = 0;
           if (D) for (const id in D.per) { const p = D.per[id];if(!p.use)continue; let v = 0; for (let i = D.i0; i <= D.i1; i++) v += p.b[i] + p.s[i]; vol[id] = v; tv += v; }
           const src = m => m.extra?streamLabel(m):m.src === 'kl' ? '币安 K 线' : m.src === 'okx' ? (CG.okx[CFG.cgIv] ? '历史统计（' + CGIN[CFG.cgIv] + '）' : CG.okxBlocked>N() ? 'OKX 不让网页读历史，' + (() => { const [cs] = cgCov(m.id); return cs < Infinity ? '实时 ' + mdhm(cs) + ' 起' : '实时'; })() : CFG.cgIv === '1m' ? '1m 只有实时' : '按需读取历史') : (() => { const [cs] = cgCov(m.id); return cs < Infinity ? '实时 ' + mdhm(cs) + ' 起' : cgLiveOk(m) ? '实时，刚连上' : '没连上'; })();
           const cell = (ex, ty) => { const m = CGM.find(x => x.ex === ex && x.ty === ty); if (!m||m.localOnly) return '<button class="na" disabled>' + (ty === 'p' ? '永续' : '现货') + '</button>'; return '<button aria-pressed="'+sel.has(m.id)+'" aria-label="'+esc(cgName(m))+'" data-mk="' + m.id + '" class="' + (sel.has(m.id) ? 'on' : '') + '" title="' + esc(cgName(m) + '：' + (m.id==='bn:p'&&CFG.bnOnly?'BTCUSDT 永续':m.pairs) + '；' + src(m)) + '">' + (ty === 'p' ? '永续' : '现货') + '</button>'; };
-          domH($('cg-mkp')).v = '<div class="cgq"><button data-q="bn">仅币安</button><button data-q="all">全部 21</button><button data-q="p">仅永续</button><button data-q="s">仅现货</button><button data-q="inv">反选</button><button data-q="def" title="Binance、OKX、Bybit 的合约和现货 + Coinbase + Hyperliquid">默认 8</button><input type="search" placeholder="搜索交易所" aria-label="搜索交易所" autocomplete="off" id="mk-search"></div>' +
+          setHTML($('cg-mkp'), '<div class="cgq"><button data-q="bn">仅币安</button><button data-q="all">全部 21</button><button data-q="p">仅永续</button><button data-q="s">仅现货</button><button data-q="inv">反选</button><button data-q="def" title="Binance、OKX、Bybit 的合约和现货 + Coinbase + Hyperliquid">默认 8</button><input type="search" placeholder="搜索交易所" aria-label="搜索交易所" autocomplete="off" id="mk-search"></div>' +
             CGX.map(ex => { const ids = cgList.filter(m => m.ex === ex).map(m => m.id), v = ids.reduce((a, id) => a + (vol[id] || 0), 0), notes = cgList.filter(m => m.ex === ex).map(m => (m.ty === 'p' ? '永续 ' : '现货 ') + src(m).replace(/ · [0-9:]+$/,'').replace('OKX 不让网页读历史，','').replace(/实时 [0-9]{2}-[0-9]{2} /,'实时 ').replace('选中后实时接收','按需连接')).join('；');
               return '<div class="cgr" data-exchange="'+ex+'"><span class="n">' + ex + '<small>' + esc(notes) + '</small></span><span class="sh" title="视野内成交额占已选市场的比例"><i style="width:' + (tv > 0 ? Math.round(v / tv * 100) : 0) + '%"></i></span>' + cell(ex, 'p') + cell(ex, 's') + '</div>'; }).join('') +
             '<div class="market-empty" hidden>没有匹配的交易所</div><div class="leg">灰条代表已计入成交额占比。逐笔市场选中后开始收集，点「共同区间」按分钟比较。按交易所显示前 6 个市场，其余合并。</div>'+
-            '<div class="cgr" data-exchange="Kraken"><span class="n">Kraken 现货 · 备用<small>仅 Coinbase 回退时生效，不计入上述 21 个</small></span><button style="grid-column:4" data-mk="kr:s" class="'+(sel.has('kr:s')?'on':'')+'">备用</button></div>';
+            '<div class="cgr" data-exchange="Kraken"><span class="n">Kraken 现货 · 备用<small>仅 Coinbase 回退时生效，不计入上述 21 个</small></span><button style="grid-column:4" data-mk="kr:s" class="'+(sel.has('kr:s')?'on':'')+'">备用</button></div>');
           filterMarkets();
         }
       }
@@ -5982,23 +6029,33 @@
         cgUI(); const iv = CFG.cgIv, K0 = CG.k[iv], svg = $('cvd-c');
         const stack=panels.view==='flow';
         if (!K0 || !K0.bars.length) {
-          domT($('cvd-v')).v = CG.err[iv] ? '没读到币安 ' + CGIN[iv] + ' K 线：' + CG.err[iv] + '（10 秒后重试）' : '正在读取 ' + CGIN[iv] + ' K 线…'; $('cvd-v').className = 'verdict mu';
-          CG.cur=null; $('cvd-tip').style.display='none'; ['desk-status','cg-h','cg-times','cvd-leg'].forEach(x=>domT($(x)).v='');
-          $('cg-overview').disabled=true;domT($('cg-overview')).v=CG.err[iv]?'CVD 暂无数据':'CVD 加载中';
-          domH($('cg-st')).v = ''; domH($('cg-t')).v = ''; domH(svg).v = ''; svg.style.height = '40px'; return;
+          setText($('cvd-v'), CG.err[iv] ? '没读到币安 ' + CGIN[iv] + ' K 线：' + CG.err[iv] + '（10 秒后重试）' : '正在读取 ' + CGIN[iv] + ' K 线…'); $('cvd-v').className = 'verdict mu';
+          CG.cur=null; $('cvd-tip').style.display='none'; ['desk-status','cg-h','cg-times','cvd-leg'].forEach(x=>setText($(x), ''));
+          $('cg-overview').disabled=true;setText($('cg-overview'), CG.err[iv]?'CVD 暂无数据':'CVD 加载中');
+          setHTML($('cg-st'), ''); setHTML($('cg-t'), ''); setHTML(svg, ''); svg.style.height = '40px'; return;
         }
         const key = (stack?DESK.rev+"."+innerHeight+"."+Math.round(svg.getBoundingClientRect().top+scrollY)+"."+$("desk-status").offsetHeight:"main") + "|" +Number(!!CG.closed)+"|"+CG.ver + '|' + iv + '|' + CFG.cgMk.join() + '|' + CFG.bnOnly + "|" + CFG.cgShow + CFG.cgByEx + CFG.cgAnc + CFG.cgScale + CFG.cgDiv + CFG.cgDl + '|' + (CG.view ? CG.view.nv + ',' + CG.view.off : '') + '|' + Math.floor(N() / 3000) + '|' + svg.clientWidth + '|' + CFG.updn;
         if (!force && key === TV.cg) return; TV.cg = key;
         const D = cgData(), bars = D.bars, n = D.n, v = cgView(n), i1 = n - 1 - v.off, i0 = Math.max(0, i1 - v.nv + 1), nv = i1 - i0 + 1, anc = CFG.cgAnc, show = CFG.cgShow;
         D.i0 = i0; D.i1 = i1; CG.cur = D;
         // 视野内合计
-        const sum = (g, a, b) => { let x = 0, y = 0; for (let i = a; i <= b; i++) { x += g.b[i]; y += g.s[i]; } return { b: x, s: y, n: x - y }; };
-        const vp = sum(D.P, i0, i1), vs = sum(D.Sp, i0, i1), va = sum(D.A, i0, i1), hp = D.P.k > 0, hs = D.Sp.k > 0;
+        const sums = new Map();
+        function sum(g) {
+          if (sums.has(g)) return sums.get(g);
+          let b = 0, s = 0, cv = 0;
+          for (let i = i0; i <= i1; i++) {
+            b += g.b[i]; s += g.s[i]; cv += g.b[i] - g.s[i];
+          }
+          const total = { b, s, n: b - s, cv };
+          sums.set(g, total);
+          return total;
+        }
+        const vp = sum(D.P), vs = sum(D.Sp), va = sum(D.A), hp = D.P.k > 0, hs = D.Sp.k > 0;
         // 线：合约 vs 现货 / 合计 / 合约 / 现货；勾了按交易所就换成每个市场一条（成交额最大的 6 个）
         const C = CGC(), lines = [];
         if (CFG.cgByEx) {
           const ok = id => show === 'perp' ? D.per[id].m.ty === 'p' : show === 'spot' ? D.per[id].m.ty === 's' : true;
-          const ids = Object.keys(D.per).filter(k=>D.per[k].use).filter(ok).filter(id => D.per[id].ok.subarray(i0, i1 + 1).some(x => x)).map(id => [id, sum(D.per[id], i0, i1)]).sort((a, b) => (b[1].b + b[1].s) - (a[1].b + a[1].s));
+          const ids = Object.keys(D.per).filter(k=>D.per[k].use).filter(ok).filter(id => D.per[id].ok.subarray(i0, i1 + 1).some(x => x)).map(id => [id, sum(D.per[id])]).sort((a, b) => (b[1].b + b[1].s) - (a[1].b + a[1].s));
           for (const [id] of ids.slice(0,6)) { const p = D.per[id]; lines.push({ n: cgName(p.m), g: p, col: C[p.m.ex] || K.mute, dash: p.m.ty === 's' ? '5,3' : '' }); }
           if(ids.length>6){const g={b:new Float64Array(n),s:new Float64Array(n)};for(const [id] of ids.slice(6))for(let j=0;j<n;j++){g.b[j]+=D.per[id].b[j];g.s[j]+=D.per[id].s[j];}lines.push({n:"其他",g,col:K.mute});}
         } else {
@@ -6007,8 +6064,8 @@
           if (show === 'sum' && D.A.k) lines.push({ n: '合计', g: D.A, col: K.cyan });
         }
         for (const L of lines) L.cv = cgCum(L.g, bars, i0, i1, anc);
-        const dg = show === 'perp' ? D.P : show === 'spot' ? D.Sp : D.A, cumAll = cgCum(dg, bars, 0, n - 1, 'all');
-        const divs = CFG.cgDiv && dg.k ? cgDivs(bars.slice(0,i1+Number(bars[i1].t+CGI[iv]<=N())), cumAll).filter(d=>d.a>=i0) : [], lastDiv = divs.at(-1);
+        const dg = show === 'perp' ? D.P : show === 'spot' ? D.Sp : D.A;
+        const divs = CFG.cgDiv && dg.k ? cgDivs(bars.slice(0,i1+Number(bars[i1].t+CGI[iv]<=N())), cgCum(dg, bars, 0, i1, 'all')).filter(d=>d.a>=i0) : [], lastDiv = divs.at(-1);
         // 布局
         const Wd = svg.clientWidth || 360, G = stack?(Wd>700?103:76):68, pw = Math.max(150, Wd - G), bw = pw / nv, X = i => (i - i0 + 0.5) * bw;
         const omitted=D.sel.filter(m=>!D.per[m.id].use); Object.assign(D,{lines,X,bw,pw,divs,stack,omitted}); if(stack){deskDraw(svg,D);}else{
@@ -6059,49 +6116,51 @@
           o += '<text class="ph" x="0" y="' + (dT + 7) + '">Delta（' + ({ pvs: '合计', sum: '合计', perp: '合约', spot: '现货' })[show] + '）</text>';
           if (m > 0) gut += '<text x="' + (pw + 4) + '" y="' + (dT + 6) + '">' + usd(m, false) + '</text>';
         }
-        domH(svg).v = o + gut + '<rect x="0" y="0" width="' + pw + '" height="' + dB + '" fill="transparent"/><g id="cg-hv"></g>';
+        setHTML(svg, o + gut + '<rect x="0" y="0" width="' + pw + '" height="' + dB + '" fill="transparent"/><g id="cg-hv"></g>');
         Object.assign(D, { lines, X, bw, pw, YP, dB, H, divs });
         }
         // 顶部数字（视野内）
         const card = (k, val2, c, sub, tip) => '<div' + (tip ? ' title="' + esc(tip) + '"' : '') + '><span class="k">' + k + '</span><b class="' + c + '">' + val2 + '</b><span class="s">' + sub + '</span></div>';
         const stt = cgState(vp.n, vs.n, hp, hs), ba = va.b + va.s > 0 ? va.b / (va.b + va.s) : NaN, bp = x => x.b + x.s > 0 ? (x.b / (x.b + x.s) * 100).toFixed(1) + '%' : '—';
-        domH($('cg-st')).v = card('合约净额 · 视野内', hp ? usd(vp.n) : '—', hp ? cls(vp.n) : 'mu', hp ? '买 ' + usd(vp.b, false) + ' · 卖 ' + usd(vp.s, false) : '无完整合约数据') +
+        setHTML($('cg-st'), card('合约净额 · 视野内', hp ? usd(vp.n) : '—', hp ? cls(vp.n) : 'mu', hp ? '买 ' + usd(vp.b, false) + ' · 卖 ' + usd(vp.s, false) : '无完整合约数据') +
           card('现货净额 · 视野内', hs ? usd(vs.n) : '—', hs ? cls(vs.n) : 'mu', hs ? '买 ' + usd(vs.b, false) + ' · 卖 ' + usd(vs.s, false) : '无完整现货数据') +
           card('主动买入占比 · 视野内', isFinite(ba) ? (ba * 100).toFixed(1) + '%' : '—', ba > 0.5 ? 'up' : ba < 0.5 ? 'dn' : 'mu', '合约 ' + (hp ? bp(vp) : '—') + ' · 现货 ' + (hs ? bp(vs) : '—'), '视野内主动买入额 ÷ 主动买卖总额，高于 50% 说明买方更主动') +
           card('现货 vs 合约 · 视野内', stt ? stt[0] : '—', stt ? stt[2] : 'mu', stt ? stt[1] : '需要同时选中现货和合约') +
-          card('视野内背离', lastDiv ? (lastDiv.top ? '顶背离' : '底背离') : '—', lastDiv ? (lastDiv.top ? 'dn' : 'up') : 'mu', lastDiv ? (n - 1 - lastDiv.b) + ' 根前 · ' + cgLbl(bars[Math.min(n - 1, lastDiv.b + 5)].t, iv, true) + ' 确认' : CFG.cgDiv ? '可见区间内没有' : '没打开「背离」', '价格的摆动高 / 低点要比左右各 5 根都高 / 低，所以晚 5 根才确认，确认后不改');
+          card('视野内背离', lastDiv ? (lastDiv.top ? '顶背离' : '底背离') : '—', lastDiv ? (lastDiv.top ? 'dn' : 'up') : 'mu', lastDiv ? (n - 1 - lastDiv.b) + ' 根前 · ' + cgLbl(bars[Math.min(n - 1, lastDiv.b + 5)].t, iv, true) + ' 确认' : CFG.cgDiv ? '可见区间内没有' : '没打开「背离」', '价格的摆动高 / 低点要比左右各 5 根都高 / 低，所以晚 5 根才确认，确认后不改'));
         // 结论
         const span=cgLbl(bars[i0].t,iv,true)+' – '+cgLbl(bars[i1].t,iv,true);
         const status=CG.err[iv] || (N()-K0.at>45000?'价格和成交快照已延迟':'');
         const lost=omitted.map(cgName);
         const label= !D.sel.length?'请先选择 CVD 市场':!D.used.length?'所选市场历史不足，暂无可比的 CVD':!lines.length?'当前显示类型没有可用市场，请切换显示类型或选择相应市场':stt?'视野净额 · '+stt[1]:(hp?'合约':'现货')+'视野净额 '+usd(hp?vp.n:vs.n);
         const warning=lost.length?'已计入 '+D.used.length+'/'+D.sel.length+' 个市场 · '+(CG.common?'逐笔数据收集中'+(CG.closed?'，等待完整收线':'，从下一完整分钟计入'):'历史不足，可切换「共同区间」'):'';
-        domT($('cvd-v')).v=[status,D.awaiting?K0.extErr||'正在补齐累计起点':label,warning].filter(Boolean).join(' · ');
+        setText($('cvd-v'), [status,D.awaiting?K0.extErr||'正在补齐累计起点':label,warning].filter(Boolean).join(' · '));
         $('cvd-v').title=lost.length?'未计入 '+lost.join('、'):''; $('cvd-v').className='verdict '+(status||lost.length?'warn':stt?stt[2]:'mu');
-        domT($('cg-h')).v=span;
-        domT($('cg-times')).v=(CG.common?'共同区间 · ':'')+nv+' 根 · '+(v.off?'历史视野':bars[i1].t+CGI[iv]>N()?'含未收线':'已收线')+' · '+hms(K0.at)+' 更新';
-        if(stack){domT($('detail-range')).v=CGIN[iv]+'　'+span+'　·　已计入 '+D.used.length+' / '+D.sel.length+' 个市场';$('export-view').disabled=!D.used.length;}
-        if(stack){const top=$('cg-overview');top.disabled=false;top.classList.toggle('missing',D.used.length!==D.sel.length);domT(top).v='CVD 计入 '+D.used.length+' / '+D.sel.length+'　·　'+D.P.k+' 永续　'+D.Sp.k+' 现货';}
-        const tail=g=>cgCum(g,bars,i0,i1,anc)[i1];
+        setText($('cg-h'), span);
+        setText($('cg-times'), (CG.common?'共同区间 · ':'')+nv+' 根 · '+(v.off?'历史视野':bars[i1].t+CGI[iv]>N()?'含未收线':'已收线')+' · '+hms(K0.at)+' 更新');
+        if(stack){setText($('detail-range'), CGIN[iv]+'　'+span+'　·　已计入 '+D.used.length+' / '+D.sel.length+' 个市场');$('export-view').disabled=!D.used.length;}
+        if(stack){const top=$('cg-overview');top.disabled=false;top.classList.toggle('missing',D.used.length!==D.sel.length);setText(top, 'CVD 计入 '+D.used.length+' / '+D.sel.length+'　·　'+D.P.k+' 永续　'+D.Sp.k+' 现货');}
+        const tail = g => lines.find(l => l.g === g)?.cv[i1] ?? cgCum(g, bars, i0, i1, anc)[i1];
         const amt=(v,sign=true)=>'<td title="'+(Number.isFinite(v)?num(v,2)+' USD':'无可比值')+'">'+usd(v,sign)+'</td>';
         const row=(nm,g,tag,tip,tot=false)=>{
-          const x=g?sum(g,i0,i1):null,cv=g?tail(g):null,share=x&&va.b+va.s>0?((x.b+x.s)*100/(va.b+va.s)).toFixed(1)+'%':'—';
-          if(x&&anc==='view')x.n=cv; return '<tr'+(tot?' class="tot"':'')+'><td title="'+esc(tip||nm)+'">'+esc(nm)+'</td>'+amt(x?.b,false)+amt(x?.s,false)+
-            '<td class="'+cls(x?.n)+'" title="'+(x?num(x.n,2)+' USD':'未计入')+'">'+usd(x?.n)+'</td>'+
+          const x = g ? sum(g) : null, cv = anc === 'view' ? x?.cv : g ? tail(g) : null;
+          const share = x&&va.b+va.s>0?((x.b+x.s)*100/(va.b+va.s)).toFixed(1)+'%':'—';
+          const net = anc === 'view' ? cv : x?.n;
+          return '<tr'+(tot?' class="tot"':'')+'><td title="'+esc(tip||nm)+'">'+esc(nm)+'</td>'+amt(x?.b,false)+amt(x?.s,false)+
+            '<td class="'+cls(net)+'" title="'+(x?num(net,2)+' USD':'未计入')+'">'+usd(net)+'</td>'+
             (anc==='view'?'':'<td class="'+cls(cv)+'" title="'+(g?num(cv,2)+' USD':'未计入')+'">'+usd(cv)+'</td>')+
             '<td>'+(x?bp(x):'—')+'</td><td>'+share+'</td><td>'+tag+'</td></tr>';
         };
         const base=({view:'视野起点',day:'每日 08:00',week:'周一 08:00',all:'已加载起点'})[anc];
         const valid=x=>D.per[x.id].use;
-        const list=D.sel.slice().sort((a,b)=>Number(valid(b))-Number(valid(a))||Math.abs(sum(D.per[b.id],i0,i1).n)-Math.abs(sum(D.per[a.id],i0,i1).n));
+        const list=D.sel.slice().sort((a,b)=>Number(valid(b))-Number(valid(a))||Math.abs(sum(D.per[b.id]).n)-Math.abs(sum(D.per[a.id]).n));
         const detail=list.map(m=>{
-          const p=D.per[m.id],cnt=p.ok.slice(i0,i1+1).filter(x=>x===1).length;
+          const p=D.per[m.id],cnt=p.use?nv:p.ok.subarray(i0,i1+1).reduce((n,x)=>n+(x===1),0);
           const tag=p.use?'<span class="mu">已计入</span>':'<span class="warn">'+(m.extra?streamLabel(m)+' · '+cnt+'/'+nv+' 根':cnt===nv?'起点不足':cnt?cnt+'/'+nv:m.src==='kl'?'读取不全':'历史不足')+'</span>';
           return row(cgName(m),p.use?p:null,tag,(m.id==='bn:p'&&CFG.bnOnly?'BTCUSDT 永续':m.pairs)+' · '+(m.src==='kl'?'交易所 K 线':m.src==='okx'?'统计或本机逐笔':'本机逐笔'));
         }).join('');
         const totals=(hp?row('合约合计',D.P,D.P.k+' 个','',true):'')+(hs?row('现货合计',D.Sp,D.Sp.k+' 个','',true):'')+(hp&&hs?row('全部合计',D.A,D.A.k+' 个','',true):'');
-        domH($('cg-t')).v='<tr><th>交易所 · 视野内</th><th>主动买 $</th><th>主动卖 $</th><th>'+(anc==='view'?'净额 / CVD':'视野净额')+'</th>'+(anc==='view'?'':'<th>线尾 CVD</th>')+'<th>买入%</th><th>成交占比</th><th>覆盖</th></tr>'+totals+detail;
-        domT($('cvd-leg')).v='CVD 按'+base+'累计，表格净额按可见区间统计。日、周均按 UTC 切分，横轴为北京时间。币安合约'+(CFG.bnOnly?'仅统计 BTCUSDT 永续':'汇总 USDT、USDC 和币本位永续')+'，现货为 BTC/USDT。仅统计数据完整的市场，逐笔市场仅覆盖本机连续接收期间（最长 40 小时）。稳定币按 1 美元折算。'+(anc!=='view'?' 线尾和视野净额起点不同，已分列。':'')+(CG.okxErr&&CFG.cgMk.includes('okx:p')?' OKX 历史接口不可用。':'')+(stack?' 资金费率实线为结算点或本机报价连线。短周期虚线按 1 分钟溢价 OHLC 均值、滚动 8 小时递增权重和 0.01% 利息估算，可能有误差。':'');
+        setHTML($('cg-t'), '<tr><th>交易所 · 视野内</th><th>主动买 $</th><th>主动卖 $</th><th>'+(anc==='view'?'净额 / CVD':'视野净额')+'</th>'+(anc==='view'?'':'<th>线尾 CVD</th>')+'<th>买入%</th><th>成交占比</th><th>覆盖</th></tr>'+totals+detail);
+        setText($('cvd-leg'), 'CVD 按'+base+'累计，表格净额按可见区间统计。日、周均按 UTC 切分，横轴为北京时间。币安合约'+(CFG.bnOnly?'仅统计 BTCUSDT 永续':'汇总 USDT、USDC 和币本位永续')+'，现货为 BTC/USDT。仅统计数据完整的市场，逐笔市场仅覆盖本机连续接收期间（最长 40 小时）。稳定币按 1 美元折算。'+(anc!=='view'?' 线尾和视野净额起点不同，已分列。':'')+(CG.okxErr&&CFG.cgMk.includes('okx:p')?' OKX 历史接口不可用。':'')+(stack?' 资金费率实线为结算点或本机报价连线。短周期虚线按 1 分钟溢价 OHLC 均值、滚动 8 小时递增权重和 0.01% 利息估算，可能有误差。':''));
         if(!$('cg-mkp').hidden)cgUI();
         cgHover();
       }
@@ -6116,7 +6175,7 @@
         const total=Math.floor(Math.max(tiny?500:337,innerHeight-top-tail-24)), gap=tiny?42:total<500?24:29;
         const sizes=[.29,.265,.215,.23], heights=sizes.map(f=>Math.round((total-23)*f));
         const panel=heights.map((v,i)=>{const top=heights.slice(0,i).reduce((x,y)=>x+y,0);return {top,y0:top+gap,y1:top+v-9,end:top+v};});
-        const H=panel.at(-1).end+23,cw=Math.min(16,Math.max(.65,bw*.65));
+        const H=panel.at(-1).end+23;
         const rg=rows.slice(i0,i1+1),rname=DESK.ratio==='g'?'全体账户':'大户持仓';
         const yOf=(arr,p,zero=false)=>{
           const a=arr.filter(Number.isFinite);if(zero)a.push(0);
@@ -6255,15 +6314,15 @@
           const tag=nowQuote?qLast:last||qLast;
           labels+=axis(fy,dsRate,tag?.[1],tag===qLast?K.spot:fc);
         }else marks+=status(fp,fr.busy?'读取费率…':'此区间没有结算或报价样本');
-        svg.style.height=H+'px';domH(svg).v=html+marks+labels+'<rect x="0" y="0" width="'+pw+'" height="'+H+'" fill="transparent"/><g id="cg-hv"></g>';
+        svg.style.height=H+'px';setHTML(svg, html+marks+labels+'<rect x="0" y="0" width="'+pw+'" height="'+H+'" fill="transparent"/><g id="cg-hv"></g>');
         Object.assign(D,{data,panel,H,oy,ry,fy,of,rname});
         const info=(a,k,key)=>{
           const cnt=rg.filter(r=>r[key]).length;
           const trouble=a.err||(!cnt&&!a.busy&&key!=='paid'?'区间无样本':'')||(a.at&&N()-a.at>(key==='settled'?8:3)*MIN?'缓存超时':'');
           return '<span class="'+(trouble?'warn':'')+'">'+k+' '+(a.busy&&!a.at?'加载中':(trouble?trouble+' · ':'')+(key==='paid'?rg.reduce((s,r)=>s+r.fees.length,0)+' 次':cnt+'/'+n+' 根'))+'</span>';
         };
-        domH($('desk-status')).v='<div>'+info(oi,'持仓量','oi')+info(ls,'多空比','ratio')+info(fr,'结算','paid')+
-         '</div><div>北京时间　·　OI / 多空比 '+CGIN[data.per]+' 采样　·　<span style="color:var(--fee-color)">● 结算</span>　'+(qLast?'<span style="color:var(--spot)">━ 报价</span>':'')+''+(eLast?'　<span title="按一分钟溢价估算，不能代替实际结算值" style="color:var(--spot)">┄ 估算</span>':'')+'</div>';
+        setHTML($('desk-status'), '<div>'+info(oi,'持仓量','oi')+info(ls,'多空比','ratio')+info(fr,'结算','paid')+
+         '</div><div>北京时间　·　OI / 多空比 '+CGIN[data.per]+' 采样　·　<span style="color:var(--fee-color)">● 结算</span>　'+(qLast?'<span style="color:var(--spot)">━ 报价</span>':'')+''+(eLast?'　<span title="按一分钟溢价估算，不能代替实际结算值" style="color:var(--spot)">┄ 估算</span>':'')+'</div>');
       }
       function deskHover(g,tip,D){
         if(CG.hx==null||CG.drag||CG.hx>D.pw||CG.hx<0){g.innerHTML='';tip.style.display='none';return;}
@@ -6311,13 +6370,13 @@
       function render() {
         if(N()-(S.pxAt||0)>45000)S.px=NaN; if(Q.ok&&N()-Q.t>3*MIN){Q.ok=false;Q.ver++;} const t = N(), wms = W * 1000, R = tfStats(W);
         { const el = $('px'), tx = S.px > 0 ? num(S.px, 1) : '—'; if (el.textContent !== tx) { if (S.px > 0 && S.pxShown > 0 && S.px !== S.pxShown) { el.classList.remove('tu', 'td'); void el.offsetWidth; el.classList.add(S.px > S.pxShown ? 'tu' : 'td'); } S.pxShown = S.px; el.textContent = tx; } }
-        domT($('pxchg')).v = wl() + ' ' + pct(R.pp); $('pxchg').className = cls(R.pp);
+        setText($('pxchg'), wl() + ' ' + pct(R.pp)); $('pxchg').className = cls(R.pp);
         {
           const D = S.day, el = $('pxday'); if (D && S.px > 0 && t < D.t0 + 864e5) {
-            const r = (S.px / D.open - 1) * 100; domT(el).v = '今日 ' + pct(r); el.className = cls(r);
+            const r = (S.px / D.open - 1) * 100; setText(el, '今日 ' + pct(r)); el.className = cls(r);
             el.title = 'UTC 0 点（北京 ' + hm(D.t0) + '）开盘 ' + num(D.open, 1) + ' 起算，和币安日线切日一致';
           }
-          else { domT(el).v = ''; if (D && t >= D.t0 + 864e5 && t - D.got > 60000) { D.got = t; pollDay(); } }
+          else { setText(el, ''); if (D && t >= D.t0 + 864e5 && t - D.got > 60000) { D.got = t; pollDay(); } }
         }
         {
           let okn = 0; const bad = [];
@@ -6326,8 +6385,8 @@
             return '<i class="dot ' + (ok ? (S.rest[k] || (k === 'cb' && S.cbMode !== 'ws') ? 'rest' : 'ok') : f ? 'bad' : '') + '" title="' + esc(feedTip(k, nm)) + '"></i>';
           }).join('');
           const late = S.started && t - S.started > 15000 && bad.length;
-          domH($('feeds')).v = '<span class="fsum" title="只统计行情连接，历史覆盖见各图。青 = 实时推送；蓝 = 改用接口轮询；橙 = 连上了但没数据；灰 = 未连接。鼠标移到圆点上看是哪家">行情连接 ' + okn + '/' + FEEDS.length + '</span>' + dots +
-            (late ? '<span class="fbad" title="' + esc(bad.join('、')) + '">' + esc(bad.slice(0, 2).join('、')) + (bad.length > 2 ? ' 等 ' + bad.length + ' 家' : '') + '没连上</span>' : '');
+          setHTML($('feeds'), '<span class="fsum" title="只统计行情连接，历史覆盖见各图。青 = 实时推送；蓝 = 改用接口轮询；橙 = 连上了但没数据；灰 = 未连接。鼠标移到圆点上看是哪家">行情连接 ' + okn + '/' + FEEDS.length + '</span>' + dots +
+            (late ? '<span class="fbad" title="' + esc(bad.join('、')) + '">' + esc(bad.slice(0, 2).join('、')) + (bad.length > 2 ? ' 等 ' + bad.length + ' 家' : '') + '没连上</span>' : ''));
         }
 
         // 仓位
@@ -6337,69 +6396,68 @@
           const p = atS(S.oiH[v], t - wms, 420e3), c = p > 0 ? (cur / p - 1) * 100 : null;
           return '<tr><td>' + vn(v) + '</td><td>' + num(cur,2) + ' BTC</td><td class="' + cls(c) + '"' + (c == null ? ' title="这个场所的持仓历史还不够 ' + wl() + '"' : '') + '>' + (c == null ? '历史不够' : pct(c)) + '</td><td></td></tr>';
         }).join('');
-        domH($('oi-t')).v = '<tr><th>场所</th><th>持仓</th><th>' + wl() + '变化</th><th>倍数</th></tr>' + oiRows +
+        setHTML($('oi-t'), '<tr><th>场所</th><th>持仓</th><th>' + wl() + '变化</th><th>倍数</th></tr>' + oiRows +
           '<tr class="tot"><td>合计</td><td>' + (tot > 0 ? num(tot,2) + ' BTC' : '—') + '</td><td class="' + cls(R.oc) + '"' + (R.ocUse.length ? ' title="' + esc('变化按 ' + R.ocUse.map(vn).join('、') + ' 计算') + '"' : '') + '>' + pct(R.oc) + '</td>' + anCell(S.anOI, '持仓量变化幅度') + '</tr>' +
-          (miss.length ? '<tr><td colspan="4" class="mu" style="font-weight:400">未计入：' + miss.join('、') + '（暂无数据）</td></tr>' : '');
-        domT($('oi-h')).v = '价格 ' + wl() + ' ' + pct(R.pp);
-        domT($('oi-v')).v = R.q ? R.q[0] : '预热中：持仓或价格历史还不够一个窗口'; $('oi-v').className = 'verdict ' + (R.q ? R.q[1] : 'mu');
+          (miss.length ? '<tr><td colspan="4" class="mu" style="font-weight:400">未计入：' + miss.join('、') + '（暂无数据）</td></tr>' : ''));
+        setText($('oi-h'), '价格 ' + wl() + ' ' + pct(R.pp));
+        setText($('oi-v'), R.q ? R.q[0] : '预热中：持仓或价格历史还不够一个窗口'); $('oi-v').className = 'verdict ' + (R.q ? R.q[1] : 'mu');
 
-        // CVD（对齐 CoinGlass）；R.cv 仍按顶部窗口算，给别处用
-        R.cv = cvdV(R.P.sh, R.SP.sh); const lastD = S.div[S.div.length - 1]; cgRender();
+        const lastD = S.div[S.div.length - 1]; cgRender();
 
         // 杠杆成本
         const levRows = PERP.filter(v => isFinite(freshRate(v)) || isFinite(basis(v))).map(v => {
           const r = freshRate(v), b = basis(v);
           return '<tr><td>' + vn(v) + (v === 'hl' ? '<span class="mu"> 每小时×8</span>' : '') + '</td><td class="' + (!isFinite(r) ? 'mu' : r >= 0.01 ? 'up' : r < 0.005 ? 'dn' : 'mu') + '">' + frs(r) + '</td><td class="' + cls(b) + '">' + bpf(b) + '</td></tr>';
         }).join('');
-        domH($('lev-t')).v = '<tr><th>场所</th><th>资金费率（8小时）</th><th>基差</th></tr>' + (levRows || '<tr><td colspan="3" class="mu">等待数据</td></tr>');
-        R.fb = fundAvg(); const f = fv(R.fb), nfl = ['bn', 'by', 'okx', 'bg', 'dr'].filter(k => isFinite(freshRate(k))).length; domT($('fr-v')).v = '费率' + (nfl > 1 ? '均值 ' : ' ') + frs(R.fb) + ' → ' + f[0]; $('fr-v').className = 'verdict ' + f[1];
-        R.bs = basisAvg(); const bb = bv(R.bs); domT($('bs-v')).v = '基差均值 ' + bpf(R.bs) + ' → ' + bb[0]; $('bs-v').className = 'verdict ' + bb[1];
-        if (S.nextFund > t&&isFinite(freshRate("bn"))) { const m = Math.floor((S.nextFund - t) / 60000); domT($('lev-h')).v = '下次结算 ' + Math.floor(m / 60) + '时' + (m % 60) + '分后'; }
-        else domT($('lev-h')).v='';
+        setHTML($('lev-t'), '<tr><th>场所</th><th>资金费率（8小时）</th><th>基差</th></tr>' + (levRows || '<tr><td colspan="3" class="mu">等待数据</td></tr>'));
+        R.fb = fundAvg(); const f = fv(R.fb), nfl = ['bn', 'by', 'okx', 'bg', 'dr'].filter(k => isFinite(freshRate(k))).length; setText($('fr-v'), '费率' + (nfl > 1 ? '均值 ' : ' ') + frs(R.fb) + ' → ' + f[0]); $('fr-v').className = 'verdict ' + f[1];
+        R.bs = basisAvg(); const bb = bv(R.bs); setText($('bs-v'), '基差均值 ' + bpf(R.bs) + ' → ' + bb[0]); $('bs-v').className = 'verdict ' + bb[1];
+        if (S.nextFund > t&&isFinite(freshRate("bn"))) { const m = Math.floor((S.nextFund - t) / 60000); setText($('lev-h'), '下次结算 ' + Math.floor(m / 60) + '时' + (m % 60) + '分后'); }
+        else setText($('lev-h'), '');
 
         // 现货溢价
         const PV = CFG.prem.map((k, i) => premView(k, R['p' + (i + 1)], t, wms));
-        domH($('prem-t')).v = '<tr><th>地区 · 场所</th><th>当前</th><th>' + wl() + '均值</th><th>本地价格</th></tr>' + PV.map(v => v.row).join('');
-        PV.forEach((v, i) => { const el = $('pv' + (i + 1)); domT(el).v = v.txt; el.className = 'verdict ' + v.c; });
+        setHTML($('prem-t'), '<tr><th>地区 · 场所</th><th>当前</th><th>' + wl() + '均值</th><th>本地价格</th></tr>' + PV.map(v => v.row).join(''));
+        PV.forEach((v, i) => { const el = $('pv' + (i + 1)); setText(el, v.txt); el.className = 'verdict ' + v.c; });
 
         // 强平
         R.lq = renderLiq(t);
 
         // 大单
-        const bl = S.big.filter(x => !isBlocked(x.who) && x.usd >= CFG.BIG).slice(0, 8); domT($('bt-h')).v = '≥ ' + (CFG.BIG / 1e4) + ' 万美元';
-        domH($('bt-t')).v = '<tr><th>时间</th><th>场所</th><th>方向</th><th>金额(美元)</th><th>价格</th></tr>' + (bl.length ? bl.map(x => '<tr><td class="mu">' + hms(x.t) + '</td><td>' +
-          (x.who ? '<a href="' + exp(x.who) + '" target="_blank" rel="noopener" title="' + x.who + '">HL·' + x.who.slice(2, 6) + '</a>' : vn(x.v)) + '</td><td class="' + (x.buy ? 'up' : 'dn') + '">' + (x.buy ? '主动买' : '主动卖') + '</td><td>' + usd(x.usd, false) + '</td><td>' + num(x.px, 1) + '</td></tr>').join('') : '<tr><td colspan="5" class="mu">还没有达到门槛的成交</td></tr>');
+        const bl = S.big.filter(x => !isBlocked(x.who) && x.usd >= CFG.BIG).slice(0, 8); setText($('bt-h'), '≥ ' + (CFG.BIG / 1e4) + ' 万美元');
+        setHTML($('bt-t'), '<tr><th>时间</th><th>场所</th><th>方向</th><th>金额(美元)</th><th>价格</th></tr>' + (bl.length ? bl.map(x => '<tr><td class="mu">' + hms(x.t) + '</td><td>' +
+          (x.who ? '<a href="' + exp(x.who) + '" target="_blank" rel="noopener" title="' + x.who + '">HL·' + x.who.slice(2, 6) + '</a>' : vn(x.v)) + '</td><td class="' + (x.buy ? 'up' : 'dn') + '">' + (x.buy ? '主动买' : '主动卖') + '</td><td>' + usd(x.usd, false) + '</td><td>' + num(x.px, 1) + '</td></tr>').join('') : '<tr><td colspan="5" class="mu">还没有达到门槛的成交</td></tr>'));
 
         R.wh = renderWhale(); R.trChip = renderTrader(); R.sgChip = renderSignal();
         R.smChip = safeCard('sm', renderSmart); R.etfChip = safeCard('etf', renderEtf); tabBadgeTr(); tabBadgeWh();
 
         // 多空比
-        const LS = S.ls; domT($('ls-h')).v = LS && LS.src ? '来源：' + LS.src : '';
-        if (!LS) { domT($('ls-v')).v = '加载中…'; domH($('ls-t')).v = ''; }
-        else if (LS.err || !LS.g?.at(-1)?.timestamp || Math.abs(t-LS.g.at(-1).timestamp)>10*MIN || !LS.g || !LS.g.length) { domT($('ls-v')).v = '没能取到多空比数据'; $('ls-v').className = 'verdict mu'; domH($('ls-t')).v = ''; }
+        const LS = S.ls; setText($('ls-h'), LS && LS.src ? '来源：' + LS.src : '');
+        if (!LS) { setText($('ls-v'), '加载中…'); setHTML($('ls-t'), ''); }
+        else if (LS.err || !LS.g?.at(-1)?.timestamp || Math.abs(t-LS.g.at(-1).timestamp)>10*MIN || !LS.g || !LS.g.length) { setText($('ls-v'), '没能取到多空比数据'); $('ls-v').className = 'verdict mu'; setHTML($('ls-t'), ''); }
         else {
           const g1 = LS.g[LS.g.length - 1], g0 = LS.g[0], q1 = Math.abs(t-LS.tp.at(-1)?.timestamp)<10*MIN?LS.tp.at(-1):null, q0 = LS.tp[0], la = +g1.longAccount * 100;
-          domT($('ls-v')).v='全体账户中 '+la.toFixed(1)+'% 做多 · '+hm(+g1.timestamp);
+          setText($('ls-v'), '全体账户中 '+la.toFixed(1)+'% 做多 · '+hm(+g1.timestamp));
           $('ls-v').className = 'verdict ' + (la >= 65 ? 'up' : la <= 40 ? 'dn' : 'mu');
-          domH($('ls-t')).v = '<tr><th>指标</th><th>最新</th><th>约 1 小时前</th></tr><tr><td>账户多空比</td><td>' + (+g1.longShortRatio).toFixed(4) + '</td><td class="mu">' + (g1.timestamp-g0.timestamp===H1?(+g0.longShortRatio).toFixed(4):'—') + '</td></tr>' +
-            (q1 ? '<tr><td>大户持仓多空比</td><td>' + (+q1.longShortRatio).toFixed(4) + '</td><td class="mu">' + (q1.timestamp-q0.timestamp===H1?(+q0.longShortRatio).toFixed(4):'—') + '</td></tr>' : '');
+          setHTML($('ls-t'), '<tr><th>指标</th><th>最新</th><th>约 1 小时前</th></tr><tr><td>账户多空比</td><td>' + (+g1.longShortRatio).toFixed(4) + '</td><td class="mu">' + (g1.timestamp-g0.timestamp===H1?(+g0.longShortRatio).toFixed(4):'—') + '</td></tr>' +
+            (q1 ? '<tr><td>大户持仓多空比</td><td>' + (+q1.longShortRatio).toFixed(4) + '</td><td class="mu">' + (q1.timestamp-q0.timestamp===H1?(+q0.longShortRatio).toFixed(4):'—') + '</td></tr>' : ''));
           const d1 =g1.timestamp-g0.timestamp!==H1?NaN: (+g1.longShortRatio) - (+g0.longShortRatio);
           R.lsChip = chip('多空比', (+g1.longShortRatio).toFixed(4) + ' · ' + la.toFixed(0) + '%多' + (Math.abs(d1) >= 0.02 ? (d1 > 0 ? ' ↑' : ' ↓') : ''), la >= 65 ? 'up' : la <= 40 ? 'dn' : 'mu',
             LS.src + '账户多空比 ' + (+g1.longShortRatio).toFixed(4) + '（1 小时前 ' + (g1.timestamp-g0.timestamp===H1?(+g0.longShortRatio).toFixed(4):'—') + '），' + la.toFixed(1) + '% 的账户做多' + (q1 ? '；大户持仓多空比 ' + (+q1.longShortRatio).toFixed(4) : ''));
         }
 
         // 提醒记录 + 命中率
-        domT($('al-h')).v = CFG.sound ? '声音已开' : '声音关（点右上角打开）';
+        setText($('al-h'), CFG.sound ? '声音已开' : '声音关（点右上角打开）');
         const oc = (a, k) => typeof a[k] === 'number' ? '<span class="' + cls(a[k]) + '">' + pct(a[k], 2) + '</span>' : a[k] === null ? '—' : '…';
         const visibleLogs=ALOG.filter(visibleWatchLog);
-        domH($('al-log')).v = visibleLogs.length ? visibleLogs.slice(0, 6).map(a => '<tr><td class="mu" style="width:1%">' + hms(a.t) + '</td><td class="l ' + (a.kind === 'up' ? 'up' : a.kind === 'dn' ? 'dn' : '') + '">' + alTxt(a) + '</td><td class="mu" title="提醒后 15 分钟 / 60 分钟的价格变化" style="width:1%">' + oc(a, 'r15') + ' / ' + oc(a, 'r60') + '</td></tr>').join('') : '<tr><td class="mu">还没有触发过提醒</td></tr>';
+        setHTML($('al-log'), visibleLogs.length ? visibleLogs.slice(0, 6).map(a => '<tr><td class="mu" style="width:1%">' + hms(a.t) + '</td><td class="l ' + (a.kind === 'up' ? 'up' : a.kind === 'dn' ? 'dn' : '') + '">' + alTxt(a) + '</td><td class="mu" title="提醒后 15 分钟 / 60 分钟的价格变化" style="width:1%">' + oc(a, 'r15') + ' / ' + oc(a, 'r60') + '</td></tr>').join('') : '<tr><td class="mu">还没有触发过提醒</td></tr>');
         const ST = alStats(), ks = Object.keys(ST).sort((a, b) => ST[b].n - ST[a].n);
-        domH($('al-st')).v = ks.length ? '<tr><th>类型</th><th>次数</th><th>15分同向</th><th>60分同向</th><th>60分平均</th></tr>' + ks.map(k => {
+        setHTML($('al-st'), ks.length ? '<tr><th>类型</th><th>次数</th><th>15分同向</th><th>60分同向</th><th>60分平均</th></tr>' + ks.map(k => {
           const s = ST[k], r = (h, n) => n ? Math.round(h / n * 100) + '%<span class="mu"> /' + n + '</span>' : '—';
           if (!s.d) return '<tr><td>' + (ALN[k] || k) + '</td><td>' + s.n + '</td><td colspan="3" class="mu">不带方向，不算命中率</td></tr>';
           const av = s.n60 ? s.sum60 / s.n60 : NaN, hc = (h, n) => n >= 10 ? (h / n >= 0.6 ? 'up' : h / n <= 0.4 ? 'dn' : '') : 'mu';
           return '<tr><td>' + (ALN[k] || k) + '</td><td>' + s.n + '</td><td class="' + hc(s.h15, s.n15) + '">' + r(s.h15, s.n15) + '</td><td class="' + hc(s.h60, s.n60) + '">' + r(s.h60, s.n60) + '</td><td class="' + cls(av) + '">' + pct(av, 2) + '</td></tr>';
-        }).join('') : '<tr><td class="mu">还没有可统计的提醒（需要提醒发生后 15 分钟）</td></tr>';
+        }).join('') : '<tr><td class="mu">还没有可统计的提醒（需要提醒发生后 15 分钟）</td></tr>');
 
         // 顶部摘要：每一项单独开关（模块菜单里设置），和卡片显示与否无关
         const ch = [], la = visibleLogs[0], on = k => !CFG.chipOff.includes(k);
@@ -6420,7 +6478,7 @@
         if (on('smart') && R.smChip) ch.push(R.smChip);
         if (on('div') && lastD && t - lastD.t < 3600e3) ch.push(chip('背离', hm(lastD.t) + ' ' + lastD.kind + lastD.typ.slice(0, 1), 'warn'));
         if (!ch.length) ch.push('<span class="chip mu">顶部摘要的各项都关掉了，可在「模块」菜单里打开</span>');
-        domH($('chips')).v = ch.join('');
+        setHTML($('chips'), ch.join(''));
         S.R = R;
       }
 
@@ -6432,18 +6490,18 @@
           const p = w.last; if (p.szi > 0) L += p.szi; else Sh -= p.szi;
           if (p.liq > 0 && px > 0) { if (p.szi < 0 && p.liq > px && (!up || p.liq < up.p.liq)) up = { w, p }; if (p.szi > 0 && p.liq < px && (!dn || p.liq > dn.p.liq)) dn = { w, p }; }
         }
-        domT($('wh-h')).v='提醒 '+ws_.filter(w=>watchOn(w.a)).length+'/'+ws_.length+' · BTC 计入 '+active.length;
+        setText($('wh-h'), '提醒 '+ws_.filter(w=>watchOn(w.a)).length+'/'+ws_.length+' · BTC 计入 '+active.length);
         let chipH = '';
         if (!ws_.length) {
-          domT($('wh-v')).v = Object.keys(S.wh).some(isBlocked)||CFG.pins.some(p=>isBlocked(p.a))?'跟踪的地址均已拉黑':'还没有跟踪地址'; $('wh-v').className = 'verdict mu';
-          domT($('wh-s')).v = 'HL 上单笔主动成交 ≥ 50 万美元、且持有 ≥ 100 万美元 BTC 仓位的地址会自动加入；也可以手动添加，或点"扫描排行榜"。';
+          setText($('wh-v'), Object.keys(S.wh).some(isBlocked)||CFG.pins.some(p=>isBlocked(p.a))?'跟踪的地址均已拉黑':'还没有跟踪地址'); $('wh-v').className = 'verdict mu';
+          setText($('wh-s'), 'HL 上单笔主动成交 ≥ 50 万美元、且持有 ≥ 100 万美元 BTC 仓位的地址会自动加入；也可以手动添加，或点"扫描排行榜"。');
         }
         else {
-          const net = L - Sh; domT($('wh-v')).v = '有 BTC 仓位 ' + pos.length + ' 个：多 ' + num(L, 0) + ' / 空 ' + num(Sh, 0) + ' BTC，' + (Math.abs(net) < 1 ? '多空相当' : (net > 0 ? '净多 ' : '净空 ') + num(Math.abs(net), 0) + ' BTC');
+          const net = L - Sh; setText($('wh-v'), '有 BTC 仓位 ' + pos.length + ' 个：多 ' + num(L, 0) + ' / 空 ' + num(Sh, 0) + ' BTC，' + (Math.abs(net) < 1 ? '多空相当' : (net > 0 ? '净多 ' : '净空 ') + num(Math.abs(net), 0) + ' BTC'));
           $('wh-v').className = 'verdict ' + (Math.abs(net) < 1 ? 'mu' : net > 0 ? 'up' : 'dn');
-          if(!active.length)domT($('wh-v')).v='暂时没有可汇总的最新 BTC 仓位';
+          if(!active.length)setText($('wh-v'), '暂时没有可汇总的最新 BTC 仓位');
           const lq = x => num(x.p.liq, 0) + '（' + (x.p.szi > 0 ? '多' : '空') + ' ' + usd(x.p.ntl, false) + '，距 ' + pct((x.p.liq / px - 1) * 100, 1) + '）';
-          domT($('wh-s')).v = up || dn ? '最近的大户强平价：' + [up ? '上方 ' + lq(up) : '', dn ? '下方 ' + lq(dn) : ''].filter(Boolean).join(' · ') : '跟踪地址里暂时没有能算出强平价的仓位';
+          setText($('wh-s'), up || dn ? '最近的大户强平价：' + [up ? '上方 ' + lq(up) : '', dn ? '下方 ' + lq(dn) : ''].filter(Boolean).join(' · ') : '跟踪地址里暂时没有能算出强平价的仓位');
           if (pos.length) chipH = chip('HL大户', Math.abs(net) < 1 ? '多空相当' : (net > 0 ? '净多 ' : '净空 ') + num(Math.abs(net), 0) + ' BTC', Math.abs(net) < 1 ? 'mu' : net > 0 ? 'up' : 'dn', '跟踪地址的 BTC 仓位合计');
         }
         const nm=w=>watchCell(w);
@@ -6453,8 +6511,8 @@
             (p.liq > 0 && px > 0 ? num(p.liq, 0) + ' <span class="mu">' + pct((p.liq / px - 1) * 100, 1) + '</span>' : '<span class="mu">—</span>') + '</td><td class="' + cls(p.upnl) + '">' + usd(p.upnl) + '</td><td><button class="x" data-rm="' + w.a + '" title="不再跟踪">×</button></td></tr>';
         })
           .concat(rest.map(w => '<tr><td>' + nm(w) + '</td><td class="mu">' + (coinOff(w.a)?'已隐藏':w.failed?'更新失败':w.last?(whFresh(w.last)?'没有 BTC 仓位':'已过期'):'查询中…') + '</td><td></td><td></td><td><button class="x" data-rm="' + w.a + '" title="不再跟踪">×</button></td></tr>'));
-        domH($('wh-t')).v = rows.length ? '<tr><th>地址</th><th>BTC · 价值(美元)</th><th>强平 · 距离</th><th>浮盈亏</th><th></th></tr>' + rows.join('') : '';
-        domH($('wh-e')).v = S.whEv.filter(e=>S.wh[e.a]&&whAllowed(e.a)).slice(0, 5).map(e => { const w = S.wh[e.a]; return '<div class="ev"><span class="mu">' + hms(e.t) + '</span> <a href="' + exp(e.a) + '" target="_blank" rel="noopener">' + esc(whName(w)) + '</a>' + cpBtn(e.a) + ' <span class="' + (e.buy ? 'up' : 'dn') + '">' + esc(e.txt) + '</span></div>'; }).join('');
+        setHTML($('wh-t'), rows.length ? '<tr><th>地址</th><th>BTC · 价值(美元)</th><th>强平 · 距离</th><th>浮盈亏</th><th></th></tr>' + rows.join('') : '');
+        setHTML($('wh-e'), S.whEv.filter(e=>S.wh[e.a]&&whAllowed(e.a)).slice(0, 5).map(e => { const w = S.wh[e.a]; return '<div class="ev"><span class="mu">' + hms(e.t) + '</span> <a href="' + exp(e.a) + '" target="_blank" rel="noopener">' + esc(whName(w)) + '</a>' + cpBtn(e.a) + ' <span class="' + (e.buy ? 'up' : 'dn') + '">' + esc(e.txt) + '</span></div>'; }).join(''));
         if(inView('whale'))syncWatch();
         return chipH;
       }
@@ -6602,24 +6660,28 @@
           if (mode === 'readonly') { q.onsuccess = () => res(q.result); q.onerror = () => res(null); } else { tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); }
         } catch (e) { res(mode === 'readonly' ? null : false); }
       });
+      const roundedTrades = (rows, c) => rows.filter(x => x[0] >= c).map(x => [x[0], Math.round(x[1]), Math.round(x[2])]);
+      function saveTrades(out, c) {
+        for (const v of ALLV) out[v] = roundedTrades(S.tr[v], c);
+      }
       function snap(c) {
         const r = (a, d) => a.filter(x => x[0] >= c).map(x => [x[0], +(+x[1]).toFixed(d)]);
         const o = {
           v:3,rate:r(DESK.rate,8),deskOi:r(DESK.oi,5), t: N(), tr: {}, oiH: {}, pxH: r(S.pxH, 1), rgH: Object.fromEntries(Object.keys(REG).map(k => [k, r(S.rgH[k], REG[k].u === 'bp' ? 2 : 3)])), bsH: r(S.bsH, 2),
           liq: S.liq.filter(x => x[0] >= c).map(x => [x[0], x[1], Math.round(x[2]), x[3], x[4] || 0]), big: S.big.slice(0, 40), div: S.div.filter(d => d.t >= c), whEv: S.whEv.slice(0, 40), wh:Object.fromEntries(Object.entries(S.wh).map(([a,w])=>[a,{...w,busy:false}])), trEv: Q.ev.slice(0, 40)
         };
-        for (const v of ALLV) o.tr[v] = S.tr[v].filter(x => x[0] >= c).map(x => [x[0], Math.round(x[1]), Math.round(x[2])]);
+        saveTrades(o.tr, c);
         for (const v of PERP) o.oiH[v] = r(S.oiH[v], 1);
         o.cgl = {}; for (const k in CGL) o.cgl[k] = CGL[k].filter(x => x[0] >= (N()-c>=RET-5000?N()-40*H1:c)).map(x => [x[0], x[1],x[2]]); return o;
       }
       const nPts = o => Object.values(o.tr).reduce((a, x) => a + x.length, 0) + Object.values(o.oiH).reduce((a, x) => a + x.length, 0) + o.pxH.length + Object.values(o.rgH).reduce((a, x) => a + x.length, 0) + o.bsH.length;
       let saving = false;
       // 关页面或刷新时，IndexedDB 不一定来得及写完：同步把最近 3 分钟写进 localStorage，重开时接上
-      function saveTail() { if(S.noSave)return;
+      function saveTail() {
         if (S.noSave) return; try {
           const c = N() - 3 * MIN, o = { t: N(), tr: {}, px: S.pxH.filter(x => x[0] >= c) };
-          for (const v of ALLV) o.tr[v] = S.tr[v].filter(x => x[0] >= c).map(x => [x[0], Math.round(x[1]), Math.round(x[2])]);
-          o.cgl = {}; for (const k in CGL) o.cgl[k] = CGL[k].filter(x => x[0] >= c).map(x => [x[0], Math.round(x[1]), Math.round(x[2])]);
+          saveTrades(o.tr, c);
+          o.cgl = {}; for (const k in CGL) o.cgl[k] = roundedTrades(CGL[k], c);
           localStorage.setItem('btcflow-v5-market-tail', JSON.stringify(o));
         } catch (e) { }
       }
