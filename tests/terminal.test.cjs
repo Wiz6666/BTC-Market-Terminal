@@ -10,16 +10,21 @@ const read = name => {
   return m[0]
 }
 
+function compile(...args) {
+  const body=args.pop(), imports=script.match(/^  const \{max,.*$/m)[0]
+  return Function(...args,'"use strict";\n'+imports+'\n'+body)
+}
+
 // Exercise production functions directly, without starting network clients or timers.
 function market() {
   const names = ('quad idxLE trimA tradeBucket bucket continuous covStart addTrade win agg share srt fillTr median needFor ' +
-    'flowPrefix flowBaseline flowRank anomalyWindow flowAnom oiCov oiAnom cgKey cgCum dsNum estimateFunding ' +
+    'flowPrefix flowBaseline selectMedian flowRank anomalyWindow flowAnom oiCov oiAnom cgKey cumulativeStart cgCum dsNum estimateFunding ' +
     'smRevive smRevivePos smThin isPerp sgn smStats atS evalAlerts alStats').split(' ')
   const state = { tr: { a: [], b: [] }, ls0: {}, pxH: [] }
   const now = { t: 1700000000000 }
   const log = []
   const constants = ['MIN','CS','liveRun','SMK','PERP','TFS'].map(read)
-  const api = Function('S','clock','ALOG', [
+  const api = compile('S','clock','ALOG', [
     '"use strict";', ...constants, 'let flowClosedBefore=0;',
     'const N=()=>clock.t, blockedLog=a=>a.blocked, saveAl=()=>{};',
     ...names.map(read), 'return {' + names.join(',') + ',B,RET,flowHistory,liveRun,CS,PERP,TFS};'
@@ -117,7 +122,7 @@ test('rolling caches agree with cold recomputation on trims, gaps, fills, late u
     assert.equal(m.covStart('a'),m.covStart('a',m.now.t))
   }
   const tied=[0,0,1,1,1,5]
-  for(const value of [-1,0,1,2,5,6]) assert.equal(m.flowRank(tied,true,value),tied.filter(v=>v<value).length/tied.length)
+  for(const value of [-1,0,1,2,5,6]) assert.equal(m.flowRank(tied,value),tied.filter(v=>v<value).length/tied.length)
 })
 
 test('bucket reuse preserves the original addition order across rolls, late edits and table replacement', () => {
@@ -207,7 +212,7 @@ test('OI minute scan agrees with endpoint lookup through partial coverage, gaps,
 })
 
 test('cached number and Shanghai time formatters match native output including midnight and invalid inputs', () => {
-  const {num,hms}=Function(['decimals','num','clockFormat','hms'].map(read).join('\n')+'\nreturn {num,hms}')()
+  const {num,hms}=compile(['decimals','num','clockFormat','hms'].map(read).join('\n')+'\nreturn {num,hms}')()
   for(const d of [0,1,2,3,4,8]) for(const x of [null,NaN,Infinity,-Infinity,'12',-0,1e-8,-1.235,1212345.55555,1e17]){
     assert.equal(num(x,d),x!=null&&isFinite(x)?x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}):'—')
   }
@@ -220,8 +225,8 @@ test('restoring cached trades only replaces the final bucket when its volume gre
   const s={tr:{a:[[1,7,2]]},pxH:[[1,10]]}, live={x:[[1,7,2]]}
   const rows=[[1,2,2],[1,3,9],[2,8,2],[2,5,1],[4,3,4],null]
   const storage={getItem:()=>JSON.stringify({t:2,tr:{a:rows},cgl:{x:rows},px:[[1,2],[2,23],[4,200]]})}
-  const restore=Function('S','CGL','localStorage',[
-    'const N=()=>3, RET=100, ALLV=["a"];',read('loadTail'),'return loadTail'
+  const restore=compile('S','CGL','localStorage',[
+    'const N=()=>3, RET=100, ALLV=["a"];',read('storeKeys'),read('readJSON'),read('loadTail'),'return loadTail'
   ].join('\n'))(s,live,storage)
   restore(); restore()
   assert.deepEqual(s.tr.a,[[1,3,9],[2,8,2]])
@@ -234,7 +239,7 @@ test('CVD reuse ends on delayed data, bar close, a forced redraw or a different 
   const cg={k:{'1m':k},ver:1,err:{},cur:{bars,i1:0,sel:[{src:'kl'}]}}
   const tv={}, clock={now:0}
   // Stop immediately when the real render path requests a fresh data series.
-  const draw=Function('CG','CFG','TV','clock',[
+  const draw=compile('CG','CFG','TV','clock',[
     'const N=()=>clock.now, $=()=>({}), cgUI=()=>{}, inView=()=>true, panels={view:"main"};',
     'const CGI={"1m":60000}, cgData=()=>{throw Error("rebuild")};',
     read('cgRender'),'return cgRender'
@@ -266,7 +271,7 @@ test('CVD reuse ends on delayed data, bar close, a forced redraw or a different 
 test('incremental market bars equal a fresh fold through trims, gaps, late fills and interval changes', () => {
   const clock={t:1700000000000,live:true}, id='by:p', sessions={}, book={[id]:[]}
   const names='MIN CGI cgStart idxLE trimA tradeBucket continuous liveRun liveBars cgT cgCov cgLiveBars'
-  const {cgT,cgLiveBars,cgStart,trimA,CGI,B}=Function('CGL','clock','marketSessions',[
+  const {cgT,cgLiveBars,cgStart,trimA,CGI,B}=compile('CGL','clock','marketSessions',[
     'const N=()=>clock.t,cgM=()=>({extra:true}),isStreaming=()=>clock.live;',
     ...names.split(' ').map(read),'return {cgT,cgLiveBars,cgStart,trimA,CGI,B}'
   ].join('\n'))(book,clock,sessions)
@@ -313,7 +318,7 @@ test('exchange callbacks preserve BTC, dollar face values, CVD eligibility and l
   const feeds={}, fills=[], cvd=[], liqs=[], t=1700000000000
   const S={oi:{},mk:{},ix:{},fr:{},feeds:{},rest:{}}
   const ws=(id,url,open,receive)=>{feeds[id]=receive}
-  Function('ws','S','trade','cgT','addLiq',[
+  compile('ws','S','trade','cgT','addLiq',[
     'const WSH={},rgSync=()=>{},N=()=>1700000000000,setOI=(id,x)=>S.oi[id]=x;',
     ...['recordFill','subscribe','updateDollar','start'].map(read),'start()'
   ].join('\n'))(ws,S,(...x)=>fills.push(x),(...x)=>cvd.push(x),(...x)=>liqs.push(x))
@@ -342,18 +347,169 @@ test('exchange callbacks preserve BTC, dollar face values, CVD eligibility and l
 })
 
 test('CSV exports preserve quoting, nulls, embedded line breaks and the UTF-8 marker', () => {
-  const csv=Function(read('csv')+'\nreturn csv')()
+  const csv=compile(read('csv')+'\nreturn csv')()
   assert.equal(csv([['BTC,USD','a"b',null],[0,'换\n行',false]]),
     '\ufeff"BTC,USD","a""b",""\r\n"0","换\n行","false"')
 })
 
 test('minute labels match Shanghai time through eviction, out-of-order updates and midnight', () => {
-  const {hm,hms}=Function(['MIN','clockFormat','hms','minuteLabels','hm'].map(read).join('\n')+
+  const {hm,hms}=compile(['MIN','clockFormat','hms','minuteLabels','hm'].map(read).join('\n')+
     '\nreturn {hm,hms}')()
   const t=Date.UTC(2026,11,26,16)
   for(let i=600;i>=-10;i--){
     for(const at of [t+i*60000,t+i*60000+59999])assert.equal(hm(at),hms(at).slice(0,5))
   }
+})
+
+test('shared window cursors match independent folds at exact cutoffs, around gaps and after late trades', () => {
+  const {state,now,win,TFS,addTrade,B}=market(), r=random(712)
+  const avg=compile(read('avgOver')+'\nreturn avgOver')()
+  for(const length of [0,1,30,31,90,1441,8642]) {
+    const rows=state.tr.a=Array.from({length},(_,i)=>[now.t-(length-1-i)*B,r(100)/7,r(100)/9])
+    for(let pass=0;pass<3;pass++) {
+      if(pass===1) addTrade('a',0.25,false,now.t-300000)
+      if(pass===2) { rows.splice(4,8); now.t+=11000 }
+      const cursor={}, mean={}
+      for(const w of TFS) {
+        const cut=now.t-w*1000
+        const actual=win('a',w,null,cursor,now.t)
+        assert.deepEqual(actual,win('a',w))
+        const sum=(a,k)=>a.reduceRight((s,x)=>s+x[k],0)
+        const buckets=rows.filter(x=>x[0]>cut-B)
+        assert.equal(actual.b,sum(buckets,1))
+        assert.equal(actual.s,sum(buckets,2))
+        const samples=rows.filter(x=>x[0]>=cut),from=samples[0]?.[0]??null
+        assert.deepEqual(avg(rows,w,now.t,mean),{
+          v:sum(samples,1)/samples.length, part:from===null||from>cut+Math.max(90000,w*100), from
+        })
+      }
+      now.t+=1000
+    }
+  }
+})
+
+test('partition median and strict percentile agree with a sorted copy including ties', () => {
+  const {selectMedian,flowRank}=market(), r=random(990)
+  for(let n=1;n<=205;n++) for(const f of [i=>i,i=>n-i,()=>7,()=>r(11),()=>r(100000)/37]) {
+    const xs=Float64Array.from({length:n},(_,i)=>f(i)), sorted=xs.slice().sort()
+    const median=(sorted[(n-1)>>1]+sorted[n>>1])/2
+    assert.equal(selectMedian(xs),median)
+    for(const x of [-1,median,sorted[n-1],1e6]) assert.equal(flowRank(xs,x),sorted.filter(v=>v<x).length/n)
+  }
+})
+
+test('open interest keeps fresh totals but only compares matched endpoints', () => {
+  const t=1700000000000,cut=t-300000
+  const s={oi:{a:120,b:70,c:90,d:40},oiH:{
+    a:[[cut-420000,100],[t,120]],b:[[cut-420001,50],[t,70]],
+    c:[[cut,70],[t-120000,90]],d:[[cut,50],[t-119999,40]]
+  }}
+  const positions=compile('S','PERP',['idxLE','atS','oiLive','positionsAt'].map(read).join('\n')+'\nreturn positionsAt')(s,Object.keys(s.oi))
+  const p=positions(t,cut)
+  assert.deepEqual(p.miss,['c'])
+  assert.deepEqual(p.ocUse,['a','d'])
+  assert.equal(p.tot,230)
+  assert.equal(p.rows[1][2],null)
+  assert.equal(p.oc,(160/150-1)*100)
+  assert.equal(positions(t+120000,cut).oc,null)
+})
+
+test('liquidation tape expires by event time, re-buckets, and accepts out-of-order appends', () => {
+  const S={liq:[]}, CFG={liqWin:900}, base=1700000000000
+  const {liquidations,liqPeriods,LQW}=compile('S','CFG',[
+    ...['MIN','TFS','LQW','liqPeriods'].map(read),'let tape=null;',read('liquidations'),
+    'return {liquidations,liqPeriods,LQW}'
+  ].join('\n'))(S,CFG)
+  assert.equal(liquidations(base),liquidations(base+1))
+  const ages=[-1001,0,1,59999,60000,60001,...liqPeriods.flatMap(w=>[w*1000-1,w*1000])]
+  S.liq=ages.map((ms,i)=>[base-ms,i%2?'L':'S',1+i%7])
+  function verify(t) {
+    const a=liquidations(t), window=w=>S.liq.filter(x=>t-w*1000<x[0]&&x[0]<=t)
+    for(const w of liqPeriods) assert.deepEqual(a.amounts[w],['L','S'].map(side=>
+      window(w).reduce((z,x)=>z+(side===x[1]?x[2]:0),0)))
+    const w=CFG.liqWin, [,step,n]=LQW[w], bins={L:Array(n).fill(0),S:Array(n).fill(0)}
+    for(const [at,side,v] of window(w)) bins[side][Math.ceil((at-(t-w*1000))/step)-1]+=v
+    assert.deepEqual([...a.Lb],bins.L)
+    assert.deepEqual([...a.Sb],bins.S)
+    assert.deepEqual(a.top,window(w).sort((x,y)=>y[2]-x[2]).slice(0,5))
+  }
+  for(const w of Object.keys(LQW)) {
+    CFG.liqWin=+w
+    for(const dt of [0,1,1000,1001,59999,60000,60001,86400000,-1]) verify(base+dt)
+    S.liq.push([base-1700,'S',11]); verify(base-1)
+    S.liq.shift(); verify(base-1)
+  }
+})
+
+test('heartbeat runs maintenance once on crossings, skips missed periods and recovers from clock rollback', () => {
+  let clock=0
+  const calls=[]
+  const beat=compile('N','processTick','maintainHistory','render',read('MIN')+'\n'+read('heartbeat')+'\nreturn heartbeat()')(
+    ()=>clock,t=>calls.push(t),()=>calls.push('history'),full=>calls.push(full))
+  for(const t of [1000,4999,5000,9999,10000,97000,97001,100000,8000,9000,13000]) {
+    clock=t
+    beat()
+  }
+  assert.deepEqual(calls,[1000,false,4999,false,5000,true,9999,false,10000,'history',true,
+    97000,'history',true,97001,false,100000,'history',true,8000,'history',true,9000,false,13000,true])
+})
+
+test('packed and legacy history preserve inclusive cuts, duplicates, precision and truncated tails', () => {
+  const {tradeImage,readTrades}=compile(['idxLE','srt','tradeImage','readTrades'].map(read).join('\n')+
+    '\nreturn {tradeImage,readTrades}')()
+  const rows=[[2,0,4],[4,2.4,1.5],[4,1.125,0.75],[7,1e11,1e-8],[11,0,0]]
+  for(const cut of [0,2,3,4,7,11,12]) for(const round of [false,true]) {
+    const expected=rows.filter(x=>x[0]>=cut).map(([t,b,s])=>round?[t,Math.round(b),Math.round(s)]:[t,b,s])
+    const data=structuredClone(tradeImage(rows,cut,round,true))
+    assert.ok(data instanceof Float64Array)
+    assert.deepEqual(readTrades(data,cut,11),expected)
+    assert.deepEqual(tradeImage(rows,cut,round,false),expected)
+    assert.deepEqual(readTrades(JSON.parse(JSON.stringify(expected)),cut,11),expected)
+  }
+  assert.deepEqual(readTrades(new Float64Array([5,1,-1,4,3,2,6,7]),4,6,true),[[4,3,2]])
+  assert.deepEqual(readTrades([null,'bad',[8,1,1],[4,3,2],[6,0,1]],4,7),[[4,3,2],[6,0,1]])
+  assert.deepEqual(readTrades(undefined,0,11),[])
+})
+
+test('candle flow uses quote units for linear markets and contract face for inverse markets', () => {
+  const klineFlow=compile(read('dsNum')+'\n'+read('klineFlow')+'\nreturn klineFlow')()
+  const candle=[0,0,0,0,0,'11',0,'57.5',0,'3','22.5']
+  for(const extend of [false,true]) {
+    assert.deepEqual(klineFlow(candle,100,extend),[300,800])
+    assert.deepEqual(klineFlow(candle,undefined,extend),[22.5,35])
+    for(const bad of [null,'',undefined,NaN,Infinity,-1,58]) {
+      const invalid=candle.slice()
+      invalid[10]=bad
+      assert.equal(klineFlow(invalid,undefined,extend),undefined)
+    }
+  }
+})
+
+test('smart wallet alerts keep BTC separate, batch four other positions and respect the log cap', () => {
+  const SM={ev:[],ver:0}, alerts=[]
+  const update=compile('SM','alerts',[
+    ...['MIN','whKind','SM_OPEN'].map(read),
+    'const S={px:60000}, N=()=>1700000000000, isBlocked=a=>a==="blocked", watchOn=()=>false, whAllowed=()=>true;',
+    'const smCount=()=>true, observeFocus=()=>{}, smSave=()=>{}, smRefresh=()=>{}, alertFire=(...a)=>alerts.push(a);',
+    'const smName=e=>e.a, num=String, usd=String, fq=String, fp=String, posTxt=()=>"";',
+    read('smUpdate'),'return smUpdate'
+  ].join('\n'))(SM,alerts)
+  const run=(a,n,keep=true)=>{
+    const ps=Array.from({length:n+1},(_,i)=>({c:i?'asset'+i:'BTC',szi:10,entry:60000,ntl:i?10000:600000}))
+    update({a,keep,pos:{ps:[],t:1}},{btc:ps[0],ps,t:2})
+  }
+  run('blocked',2)
+  assert.equal(SM.ev.length,0)
+  run('alpha',3)
+  assert.deepEqual(SM.ev.map(x=>x.c),['asset3','asset2','asset1','BTC'])
+  assert.equal(alerts.length,4)
+  run('beta',4)
+  assert.deepEqual(SM.ev.slice(0,2).map(x=>x.c),['','BTC'])
+  assert.equal(alerts.length,6)
+  assert.equal(alerts.at(-1)[0],'smmbeta')
+  for(let n=0;n<90;n++) run('gamma',1,false)
+  assert.equal(SM.ev.length,80)
+  assert.ok(SM.ev.every(x=>x.a==='gamma'&&x.silent&&x.c==='BTC'))
 })
 
 test('CVD starts, UTC day and Monday resets, no values beyond right edge', () => {
@@ -435,7 +591,7 @@ test('a taker group never merges across venues, order IDs or sides', () => {
     const m=market(), {state,now}=m
     state.big=[]
     state.pend={}
-    const place=Function('S','N','addTrade','isBlocked',[read('flush'),read('bigFeed'),read('trade'),
+    const place=compile('S','N','addTrade','isBlocked',[read('flush'),read('bigFeed'),read('trade'),
       'return {trade,flush}'].join('\n'))(state,()=>now.t,m.addTrade,()=>false)
     place.trade('a','x',25000,1,true,'',now.t)
     place.trade(venue,same?'x':'y',12500,2,side,'',now.t)
@@ -473,7 +629,7 @@ test('WebSocket retries back off, valid messages update freshness and stop cance
     constructor(){ sockets.push(this) }
     close(){ this.onclose({code:1006}) }
   }
-  const ws=Function('S','N','WebSocket','setTimeout',read('ws')+'\nreturn ws')(
+  const ws=compile('S','N','WebSocket','setTimeout',read('channel')+'\n'+read('ws')+'\nreturn ws')(
     S,()=>t,FakeSocket,(run,delay)=>timers.push({run,delay}))
   const conn=ws('a','offline',null,m=>m.valid)
   for(let i=0;i<9;i++) {
