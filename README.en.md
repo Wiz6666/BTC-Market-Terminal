@@ -4,9 +4,9 @@
 
 **Live Bitcoin order flow, spot vs. perpetual CVD, open interest and Hyperliquid whale tracking.**
 
-[![version](https://img.shields.io/badge/version-v5.0.0-orange)](https://github.com/Wiz6666/BTC-Market-Terminal/releases/tag/v5.0.0) ![JavaScript Vanilla](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?logo=javascript&logoColor=black) ![HTML5 Single File](https://img.shields.io/badge/HTML5-Single_File-E34F26?logo=html5&logoColor=white) ![WebSocket Realtime](https://img.shields.io/badge/WebSocket-Realtime-00b894) ![Backend Not Required](https://img.shields.io/badge/Backend-Not_Required-3498db) [![GitHub Stars](https://img.shields.io/github/stars/Wiz6666/BTC-Market-Terminal?style=flat&label=stars)](https://github.com/Wiz6666/BTC-Market-Terminal/stargazers)
+[![version](https://img.shields.io/github/v/release/Wiz6666/BTC-Market-Terminal?label=version&color=orange)](https://github.com/Wiz6666/BTC-Market-Terminal/releases/latest) [![Terminal checks](https://github.com/Wiz6666/BTC-Market-Terminal/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Wiz6666/BTC-Market-Terminal/actions/workflows/check.yml) ![JavaScript Vanilla](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?logo=javascript&logoColor=black) ![HTML5 Single File](https://img.shields.io/badge/HTML5-Single_File-E34F26?logo=html5&logoColor=white) ![WebSocket Realtime](https://img.shields.io/badge/WebSocket-Realtime-00b894) ![Backend Not Required](https://img.shields.io/badge/Backend-Not_Required-3498db) [![GitHub Stars](https://img.shields.io/github/stars/Wiz6666/BTC-Market-Terminal?style=flat&label=stars)](https://github.com/Wiz6666/BTC-Market-Terminal/stargazers)
 
-**[Launch terminal ↗](https://wiz6666.github.io/BTC-Market-Terminal/#main)　·　[Download HTML](https://github.com/Wiz6666/BTC-Market-Terminal/blob/main/index.html)　·　[简体中文](README.md)**
+**[Launch terminal ↗](https://wiz6666.github.io/BTC-Market-Terminal/#main)　·　[Download v5.1.0](https://github.com/Wiz6666/BTC-Market-Terminal/releases/download/v5.1.0/index.html)　·　[Changelog](CHANGELOG.md)　·　[简体中文](README.md)**
 
 One HTML file. No build, account, backend or API key for core market data. The interface is in Chinese.
 
@@ -63,9 +63,13 @@ The alert log checks BTC price changes after 15 and 60 minutes. Each horizon has
 - Preferences, history and watchlists use browser storage and stay separate across origins. The optional ETF data sources can store keys in plain text in localStorage. Manual Farside table import needs no key.
 - This is a read-only research dashboard. It does not sign orders or need a wallet seed phrase. Market feeds may have gaps and public positions can omit hedges elsewhere.
 
+The main dashboard shares one market snapshot across five time windows. Order flow updates the live candles incrementally. See the [changelog](CHANGELOG.md) for the benchmark results and the [replay script](benchmarks/refresh.cjs) for the timing method.
+
+**Upgrading from v5.0.0** · Reopen the dashboard in the same browser at the same origin. This release reads v2 and v3 market caches and writes v4 snapshots to IndexedDB. If you switch back to v5.0.0, the earlier app cannot load v4 snapshots and may need to rebuild market history.
+
 ## Run locally
 
-Open [index.html](https://github.com/Wiz6666/BTC-Market-Terminal/blob/main/index.html), click **Download raw file** and open it in a modern browser. Only this file is required. Live data still needs a network connection.
+Download [index.html](https://github.com/Wiz6666/BTC-Market-Terminal/releases/download/v5.1.0/index.html) and open it in a modern browser. Only this file is required. Live data still needs a network connection.
 
 For a local HTTP origin, run these commands with Git and Python 3 installed.
 

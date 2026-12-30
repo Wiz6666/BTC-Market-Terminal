@@ -14,3 +14,32 @@ jobs:
         with:
           node-version: 22
       - run: node --test
+
+  release:
+    needs: test
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      startsWith(github.event.head_commit.message, 'release: v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check version and prepare release files
+        id: prepare
+        run: |
+          set -euo pipefail
+          tag=$(node scripts/release-notes.cjs "$(git log -1 --format=%s)" "$RUNNER_TEMP/notes.md")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          sha256sum index.html > SHA256SUMS.txt
+      - name: Publish tested HTML and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.prepare.outputs.tag }}
+        run: |
+          gh release create "$TAG" index.html SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "BTC Market Terminal $TAG" --notes-file "$RUNNER_TEMP/notes.md"

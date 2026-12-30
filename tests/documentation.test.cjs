@@ -57,6 +57,30 @@ for (const [file,s] of docs) {
   test(file+' avoids the math command that broke GitHub rendering',()=>checkMath(s))
 }
 
+const releaseNotes = require('../scripts/release-notes.cjs')
+
+test('both guides download the same HTML version as the newest changelog entry', () => {
+  const {tag} = releaseNotes(read('CHANGELOG.md'))
+  for (const [file, text] of docs) {
+    const downloads = [...text.matchAll(/\/releases\/download\/([^/]+)\/index\.html/g)]
+    assert.ok(downloads.length, file)
+    for (const [,version] of downloads) assert.equal(version,tag,file)
+    assert.ok(text.includes('](CHANGELOG.md)'),file)
+  }
+})
+
+test('release notes isolate the new version and reject missing, duplicate or mismatched versions', () => {
+  const entry = '## v5.1.0 · 2026-12-30\r\n\r\n### Changes\r\nNew text\r\n'
+  const log = '# History\r\n' + entry + '## v5.0.0 · 2026-12-24\r\nOld text'
+  assert.deepEqual(releaseNotes(log,'release: v5.1.0 title'),{tag:'v5.1.0',body:'### Changes\nNew text\n'})
+  for (const subject of ['release: v5.0.0','release: v5.1.0-rc','fix: v5.1.0','release: v5.1.0;']) {
+    assert.throws(()=>releaseNotes(log,subject))
+  }
+  for (const bad of ['# History',entry+entry,'## v5.1.0 · 2026-12-30\n\n','## invalid\nText']) {
+    assert.throws(()=>releaseNotes(bad))
+  }
+})
+
 test('each numbered module has its own local screenshot and the index links to it', () => {
   const s=docs.get('README.md'), all=modules(s)
   assert.ok(all.length)

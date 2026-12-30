@@ -4,9 +4,9 @@
 
 **比特币实时看板 · 现货与合约 CVD · 持仓量与资金费率 · Hyperliquid 巨鲸追踪**
 
-[![version](https://img.shields.io/badge/version-v5.0.0-orange)](https://github.com/Wiz6666/BTC-Market-Terminal/releases/tag/v5.0.0) ![JavaScript Vanilla](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?logo=javascript&logoColor=black) ![HTML5 Single File](https://img.shields.io/badge/HTML5-Single_File-E34F26?logo=html5&logoColor=white) ![WebSocket Realtime](https://img.shields.io/badge/WebSocket-Realtime-00b894) ![Backend Not Required](https://img.shields.io/badge/Backend-Not_Required-3498db) [![GitHub Stars](https://img.shields.io/github/stars/Wiz6666/BTC-Market-Terminal?style=flat&label=stars)](https://github.com/Wiz6666/BTC-Market-Terminal/stargazers)
+[![version](https://img.shields.io/github/v/release/Wiz6666/BTC-Market-Terminal?label=version&color=orange)](https://github.com/Wiz6666/BTC-Market-Terminal/releases/latest) [![Terminal checks](https://github.com/Wiz6666/BTC-Market-Terminal/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Wiz6666/BTC-Market-Terminal/actions/workflows/check.yml) ![JavaScript Vanilla](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?logo=javascript&logoColor=black) ![HTML5 Single File](https://img.shields.io/badge/HTML5-Single_File-E34F26?logo=html5&logoColor=white) ![WebSocket Realtime](https://img.shields.io/badge/WebSocket-Realtime-00b894) ![Backend Not Required](https://img.shields.io/badge/Backend-Not_Required-3498db) [![GitHub Stars](https://img.shields.io/github/stars/Wiz6666/BTC-Market-Terminal?style=flat&label=stars)](https://github.com/Wiz6666/BTC-Market-Terminal/stargazers)
 
-**[打开看板 ↗](https://wiz6666.github.io/BTC-Market-Terminal/#main)　·　[下载 HTML](https://github.com/Wiz6666/BTC-Market-Terminal/blob/main/index.html)　·　[使用指南](#目录)　·　[English](README.en.md)**
+**[打开看板 ↗](https://wiz6666.github.io/BTC-Market-Terminal/#main)　·　[下载 v5.1.0](https://github.com/Wiz6666/BTC-Market-Terminal/releases/download/v5.1.0/index.html)　·　[更新日志](CHANGELOG.md)　·　[使用指南](#目录)　·　[English](README.en.md)**
 
 一个 HTML 文件，浏览器直接运行。核心行情无需注册、API Key 或自建后端。
 
@@ -40,7 +40,7 @@
 2. 切到 [订单流](https://wiz6666.github.io/BTC-Market-Terminal/#flow)，选择 **合约 vs 现货**。移动光标看同一根 K 线，勾选 **仅收线** 排除还在变化的末根。
 3. 点开 **市场明细**，核对哪些市场实际计入。需要复算时，点 **导出逐根 CSV**。
 
-**本地打开**　下载 [index.html](https://github.com/Wiz6666/BTC-Market-Terminal/blob/main/index.html) 时点右上角的 **Download raw file**，用 Chrome 或 Edge 打开。实时行情需要联网。[本地服务与部署](#本地运行与自行部署)
+**本地打开**　下载 [index.html](https://github.com/Wiz6666/BTC-Market-Terminal/releases/download/v5.1.0/index.html)，用 Chrome 或 Edge 打开即可。实时行情需要联网。[本地服务与部署](#本地运行与自行部署)
 
 > [!NOTE]
 > 顶部的 **12 路** 表示主行情连接状态。CVD 可以从 **21 个市场**中选择，初次打开选中 Binance 现货和永续。某个市场在所需区间内缺了一根 K 线，就暂时退出这段汇总。点击「CVD 计入」可以查看原因。
@@ -1644,6 +1644,8 @@ Binance 合约、现货或 Coinbase 的重点通道失去有效更新后，终�
 | 提醒 | 本地保存触发记录与后续涨跌，按最近 7 天统计，最多 3,000 条 |
 | ETF | 各来源分别保存历史。选择保存的 API Key 写入当前站点的 localStorage |
 
+**从 v5.0.0 升级**　在原来的浏览器和站点打开新版即可。v5.1.0 能读取 v2 和 v3 行情缓存。下次成功保存到 IndexedDB 时，成交记录会以 v4 格式写入。回退到 v5.0.0 后，旧版无法直接读取 v4，可能需要重新积累行情。
+
 浏览器、用户配置、访问域名或端口变化后，本地记录可能不同。在线版、本地 HTTP 版和直接双击打开的文件之间没有自动同步。
 
 ### 哪些信息会发给外部服务
@@ -1727,10 +1729,29 @@ python3 -m http.server 8756 --bind 127.0.0.1
 1. **接收。** WebSocket 连接接收交易所推送。历史数据、公开账户信息和部分备用行情由 Fetch API 获取。
 2. **换算。** 按市场识别交易对、时间戳、主动方向、币量与合约面值。转换完成后，保留交易所和市场类别。
 3. **分组。** 资金面把成交放进 10 秒区间。CVD 按 K 线开盘时间对齐。大单列表另按交易所、成交标识与方向合并。
-4. **计算。** 根据当前窗口、历史连续性和已选市场确定可用样本。摘要、表格、图表和提醒读取各自需要的结果。
-5. **绘制与保存。** 表格按变化更新页面节点，曲线、柱图与光标使用 SVG 绘制。行情快照和显示偏好分别写入浏览器存储。
+4. **计算。** 五个周期以同一时刻为终点，从短到长读取成交和溢价历史。持仓变化只使用两个端点都有数据的场所。强平统计按事件进入、离开窗口或跨柱的时刻更新。
+5. **刷新。** 页面每秒检查一次到期任务，多周期表和小图约每 5 秒刷新，历史维护约每 10 秒执行。几个任务同时到期时，共用本轮快照。订单流按 K 线增量汇总实时成交。
+6. **保存。** 浏览器将成交时间、主动买额和主动卖额连续写入 `Float64Array`，由 IndexedDB 保存。页面隐藏或关闭时，另存最近 3 分钟的成交和价格，供下次打开时衔接。
 
-应用代码位于 [index.html](index.html)，截图位于 [assets](assets/)。使用 Node.js 20 或更高版本，在项目根目录运行 `node --test`，即可离线检查指标与文档。
+### 测试与性能
+
+在仓库根目录运行 `node --test`，可离线检查指标计算、行情连接、缓存恢复、提醒和文档。使用 Node.js 20 或更高版本。每次推送和 Pull Request 都会触发 [自动测试](https://github.com/Wiz6666/BTC-Market-Terminal/actions/workflows/check.yml)。
+
+[更新日志](CHANGELOG.md) 记录了两次资金面刷新对照。两轮测试中，平均耗时分别从 7.540 ms 降至 0.940 ms、从 6.956 ms 降至 0.901 ms。计时范围为脚本执行和页面布局，网络延迟、浏览器绘制与存储耗时另计。
+
+<details>
+<summary><strong>在本机复测资金面刷新</strong></summary>
+
+在包含 `v5.0.0` 标签的 Git 仓库中，使用 Chrome 和 Node.js 运行[回放脚本](benchmarks/refresh.cjs)。以下依赖仅用于复测。
+
+```sh
+npm install --no-save --package-lock=false playwright-core@1.66.1
+node benchmarks/refresh.cjs
+```
+
+脚本用固定的 12 路模拟行情交替运行 v5.0.0 和当前 `index.html`，每版记录 240 次刷新，并核对关键读数、图元数量和页面高度。没有本地标签时，可以把旧版 HTML 路径作为第一个参数传入。Chrome 装在自定义目录时，用 `CHROME_PATH` 指定可执行文件。
+
+</details>
 
 </details>
 
@@ -1812,7 +1833,7 @@ SoSoValue 和 CoinGlass 需要各自的 API Key 与相应接口权限。也可�
 | 复盘定位 | 从一条提醒直接跳到发生时刻附近的价格、CVD 与持仓图 |
 | 自定义工作台预设 | 在多套卡片排列、时间窗口和市场组合之间切换 |
 | 数据导出 | 为订单流增加持仓、多空比、费率及原始采样时间的联合导出 |
-| 指标校验 | 为周期边界、数据缺口、反手成交和提醒回填增加可重复运行的测试 |
+| 行情回放 | 扩展交易所断线、乱序补数和跨日切换的浏览器回放，持续核对各视图的读数 |
 
 欢迎在 [Issues](https://github.com/Wiz6666/BTC-Market-Terminal/issues) 里说明最常使用的页面、需要核对的数据和目前遇到的困难。
 
