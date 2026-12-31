@@ -5,6 +5,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>BTC Market Terminal · 比特币市场分析终端</title>
+  <meta name="description" content="实时对比比特币现货与永续合约的累计成交量差（CVD），查看持仓量、资金费率和 Hyperliquid 巨鲸仓位。浏览器直接运行，核心行情免 API Key。">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="BTC Market Terminal · 比特币实时看板">
+  <meta property="og:description" content="同一条时间轴上对比现货与永续合约 CVD，跟踪持仓量、资金费率和 Hyperliquid 巨鲸仓位。">
+  <meta property="og:url" content="https://wiz6666.github.io/BTC-Market-Terminal/">
+  <meta property="og:image" content="https://wiz6666.github.io/BTC-Market-Terminal/assets/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="BTC Market Terminal 封面，蓝色和金色曲线示意现货与永续合约 CVD 分化。">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://wiz6666.github.io/BTC-Market-Terminal/assets/social-preview.png">
+  <meta name="twitter:image:alt" content="BTC Market Terminal 封面，蓝色和金色曲线示意现货与永续合约 CVD 分化。">
   <meta name="referrer" content="no-referrer">
   <style>
 :root {
@@ -168,6 +180,7 @@ tr.now td { border-top:1px dashed var(--rule-hi); border-bottom:1px dashed var(-
 textarea { width:100%; font:11px/1.4 ui-monospace, Menlo, Consolas, monospace; resize:vertical; margin-top:4px }
 details.imp summary { cursor:pointer; color:var(--perp); font-size:11px; margin-top:4px }
 footer { padding:2px 10px 12px; color:var(--mute); font-size:11px; line-height:1.55 }
+footer > a { float:right; margin-left:8px }
 footer p { margin:4px 0 }
 details summary { cursor:pointer }
 .card { container-type:inline-size }
@@ -1254,6 +1267,7 @@ body.flow-view #k-cvd>#cvd-leg, body.flow-view #k-cvd>#cv-scroll, body.flow-view
   <dialog id="flow-detail" aria-labelledby="detail-title"><div class="detail-head"><strong id="detail-title">CVD 市场明细</strong><button id="export-view">导出逐根 CSV</button><button id="detail-close" aria-label="关闭市场明细">×</button></div><div id="detail-range"></div></dialog>
 
   <footer>
+    <a href="https://github.com/Wiz6666/BTC-Market-Terminal" target="_blank" rel="noopener noreferrer">GitHub · 源码与反馈 ↗</a>
     <details>
       <summary>数据说明 · 本地保存 · 外部链接</summary>
       <p><b>来源</b>：直连各交易所的公开接口，不需要登录或 API Key。合约：币安（BTCUSDT、BTCUSDC 永续和币本位 BTCUSD）、Bybit（USDT 永续和币本位）、OKX（USDT 永续和币本位）、Bitget、Hyperliquid、Deribit；现货：币安（USDT、FDUSD、USDC）、Coinbase、Upbit、OKX、Bybit、Bitget。顶部圆点：青 = 实时推送，蓝 = 推送连不上、改用接口轮询（约 2 秒延迟），橙 = 连上了但没有数据，灰 = 未连接。</p>

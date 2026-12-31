@@ -57,6 +57,21 @@ for (const [file,s] of docs) {
   test(file+' avoids the math command that broke GitHub rendering',()=>checkMath(s))
 }
 
+test('shared dashboard links use the published cover and link back to the project', () => {
+  const html = read('index.html')
+  const meta = Object.fromEntries(Array.from(html.matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]+)"/g), m => [m[1],m[2]]))
+  const cover = 'assets/social-preview.png'
+  const png = fs.readFileSync(path.join(root, cover))
+  assert.equal(meta['og:url'], 'https://wiz6666.github.io/BTC-Market-Terminal/')
+  assert.equal(meta['og:image'], new URL(cover, meta['og:url']).href)
+  assert.equal(meta['twitter:image'], meta['og:image'])
+  assert.equal(meta['twitter:card'], 'summary_large_image')
+  assert.equal(png.readUInt32BE(0), 0x89504e47)
+  assert.equal(png.readUInt32BE(16), Number(meta['og:image:width']))
+  assert.equal(png.readUInt32BE(20), Number(meta['og:image:height']))
+  assert.ok(html.includes('href="https://github.com/Wiz6666/BTC-Market-Terminal"'))
+})
+
 const releaseNotes = require('../scripts/release-notes.cjs')
 
 test('both guides download the same HTML version as the newest changelog entry', () => {

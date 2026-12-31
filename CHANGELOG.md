@@ -2,6 +2,8 @@
 
 [在线使用](https://wiz6666.github.io/BTC-Market-Terminal/) · [历次发行版](https://github.com/Wiz6666/BTC-Market-Terminal/releases) · [完整提交记录](https://github.com/Wiz6666/BTC-Market-Terminal/commits/main/)
 
+**2026-12-31 · 在线版与仓库**　分享看板和 GitHub 仓库时，两处链接使用同一张项目封面。资金面页脚新增「GitHub · 源码与反馈」入口。行情计算和本地下载版保持不变。
+
 ## v5.1.0 · 2026-12-30
 
 **v5.1.0 让五个周期共用一次行情快照，缩短了资金面的刷新时间。** 线上用户刷新页面即可升级。本地用户可以直接下载下方的 `index.html`，用浏览器打开。
